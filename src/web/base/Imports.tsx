@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // CSV import (parsed in the browser, types inferred) and direct Airtable import (runs on the server).
 import { useMemo, useState } from "react";
 import Papa from "papaparse";
@@ -9,7 +10,7 @@ import type { BaseClient } from "./client";
 import { Button, Modal, Spinner } from "../ui";
 import { toastError, toast } from "../toast";
 import { post } from "../api";
-import { navigate } from "../router";
+import { useNavigate } from "@tanstack/react-router";
 
 const IMPORTABLE: FieldType[] = ["text", "longText", "number", "singleSelect", "multiSelect", "date", "checkbox", "email", "url", "phone"];
 
@@ -28,6 +29,7 @@ export function inferType(values: string[]): FieldType {
 }
 
 export function ImportCsv({ client, onClose }: { client: BaseClient; onClose: () => void }) {
+  const navigate = useNavigate();
   const [rows, setRows] = useState<string[][] | null>(null);
   const [name, setName] = useState("");
   const [types, setTypes] = useState<FieldType[]>([]);
@@ -80,7 +82,7 @@ export function ImportCsv({ client, onClose }: { client: BaseClient; onClose: ()
         setProgress(Math.min(body.length, i + batch));
       }
       toast(`Imported ${body.length.toLocaleString()} records`);
-      navigate(`/base/${client.baseId}/${tableId}`);
+      void navigate({ to: "/base/$baseId/$tableId", params: { baseId: client.baseId, tableId } });
       onClose();
     } catch (e) {
       toastError(e);
@@ -89,7 +91,7 @@ export function ImportCsv({ client, onClose }: { client: BaseClient; onClose: ()
   };
 
   return (
-    <Modal title="Import CSV" onClose={onClose} width={760} footer={rows && (
+    <Modal animateEntrance title="Import CSV" onClose={onClose} width={760} footer={rows && (
       <>
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         <Button variant="primary" onClick={run} disabled={progress !== null}>
@@ -121,9 +123,7 @@ export function ImportCsv({ client, onClose }: { client: BaseClient; onClose: ()
                   {header.map((h, i) => (
                     <th key={i}>
                       <div className="ellipsis">{h || `Field ${i + 1}`}</div>
-                      <select className="input" value={types[i]} onChange={e => setTypes(t => t.map((x, j) => (j === i ? (e.target.value as FieldType) : x)))}>
-                        {IMPORTABLE.map(t => <option key={t} value={t}>{FIELD_TYPES.find(x => x.type === t)?.label}</option>)}
-                      </select>
+                      <Combobox className="input" value={types[i]} onValueChange={value => setTypes(t => t.map((x, j) => (j === i ? (value as FieldType) : x)))} options={[...(IMPORTABLE.map(t => ({ value: t, label: String((FIELD_TYPES.find(x => x.type === t)?.label) ?? "") })) ?? [])]} />
                     </th>
                   ))}
                 </tr>
@@ -159,7 +159,7 @@ export function ImportAirtable({ client, onClose }: { client: BaseClient; onClos
     }
   };
   return (
-    <Modal title="Import from Airtable" onClose={onClose} width={560} footer={
+    <Modal animateEntrance title="Import from Airtable" onClose={onClose} width={560} footer={
       <>
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         <Button variant="primary" onClick={start} disabled={busy || !token.trim() || !/app[A-Za-z0-9]{14}/.test(baseId)}>{busy ? <Spinner size={14} /> : null} Start import</Button>

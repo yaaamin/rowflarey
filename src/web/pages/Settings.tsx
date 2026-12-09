@@ -1,6 +1,8 @@
+import { Combobox } from "../Combobox";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, del, get, getConfig, patch, post, type Me, type WorkspaceInfo } from "../api";
-import { Link, navigate, useLocation } from "../router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { router, settingsRoute } from "../router";
 import { Avatar, Button, confirmDialog, copyText, Icon, Logo, Spinner } from "../ui";
 import { toast, toastError } from "../toast";
 import type { Member, Role } from "../../shared/types";
@@ -9,7 +11,7 @@ import { AiSettings } from "../ai/AiSettings";
 import { Billing } from "./Billing";
 import "./pages.css";
 
-type Tab = "account" | "tokens" | "members" | "email" | "ai" | "billing";
+type Tab = "account" | "tokens" | "members" | "email" | "ai" | "billing" | "instance";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "account", label: "Account", icon: "user" },
@@ -18,6 +20,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "email", label: "Email sending", icon: "email" },
   { id: "ai", label: "AI services", icon: "sparkle" },
   { id: "billing", label: "Billing", icon: "chart" },
+  { id: "instance", label: "Instance", icon: "settings" },
 ];
 
 /** Tabs about one workspace: they take ?ws= and show a workspace picker. */
@@ -27,16 +30,17 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const fmtDate = (ts: number | null | undefined) => (ts ? new Date(ts).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "-");
 
 export default function Settings({ tab }: { tab: string }) {
-  const loc = useLocation();
+  const navigate = useNavigate();
+  const { ws: wsParam } = settingsRoute.useSearch();
   const [me, setMe] = useState<Me | null>(null);
   const [billing, setBilling] = useState(false);
   const [passwords, setPasswords] = useState(true);
-  const tabs = TABS.filter(t => t.id !== "billing" || billing);
+  const tabs = TABS.filter(t => (t.id !== "billing" || billing) && (t.id !== "instance" || me?.user?.instanceAdmin));
   const active: Tab = tabs.some(t => t.id === tab) ? (tab as Tab) : "account";
 
   const reload = () =>
     get<Me>("/api/auth/me").then(m => {
-      if (!m.user) navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+      if (!m.user) navigate({ to: "/login", search: { next: location.pathname + location.search }, replace: true });
       else setMe(m);
     });
 
@@ -51,9 +55,7 @@ export default function Settings({ tab }: { tab: string }) {
   }, []);
 
   if (!me?.user) return <div className="center-page"><Spinner size={24} /></div>;
-  const wsParam = new URLSearchParams(loc.split("?")[1] ?? "").get("ws");
   const ws = me.workspaces.find(w => w.id === wsParam) ?? me.workspaces[0] ?? null;
-  const hrefFor = (t: Tab) => WS_TABS.includes(t) && ws ? `/settings/${t}?ws=${ws.id}` : `/settings/${t}`;
 
   return (
     <div className="app-page">
@@ -65,7 +67,7 @@ export default function Settings({ tab }: { tab: string }) {
       <div className="settings-wrap">
         <nav className="settings-nav" aria-label="Settings">
           {tabs.map(t => (
-            <Link key={t.id} to={hrefFor(t.id)} aria-current={active === t.id ? "page" : undefined}>
+            <Link key={t.id} to="/settings/$tab" params={{ tab: t.id }} search={{ ws: WS_TABS.includes(t.id) ? ws?.id : undefined }} aria-current={active === t.id ? "page" : undefined}>
               <Icon name={t.icon} size={15} /> {t.label}
             </Link>
           ))}
@@ -75,13 +77,12 @@ export default function Settings({ tab }: { tab: string }) {
           {WS_TABS.includes(active) && me.workspaces.length > 1 && ws && (
             <div className="narrow">
               <label className="field-label" htmlFor="ws-select">Workspace</label>
-              <select id="ws-select" className="input" value={ws.id} onChange={e => navigate(`/settings/${active}?ws=${e.target.value}`)}>
-                {me.workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-              </select>
+              <Combobox id="ws-select" className="input" value={ws.id} onValueChange={value => navigate({ to: "/settings/$tab", params: { tab: active }, search: { ws: value } })} options={[...(me.workspaces.map(w => ({ value: w.id, label: String((w.name) ?? "") })) ?? [])]} />
             </div>
           )}
           {active === "account" && <Account me={me} onSaved={reload} passwords={passwords} />}
           {active === "tokens" && <Tokens />}
+          {active === "instance" && <InstanceAccess />}
           {WS_TABS.includes(active) && !ws && <div className="page-note">You are not a member of any workspace.</div>}
           {active === "members" && ws && <Members key={ws.id} ws={ws} meId={me.user.id} onChanged={reload} />}
           {active === "email" && ws && <MailSettings key={ws.id} ws={ws} />}
@@ -90,6 +91,47 @@ export default function Settings({ tab }: { tab: string }) {
         </main>
       </div>
     </div>
+  );
+}
+
+type InstanceSettings = { signupPolicy: "invite_only" | "open" };
+const INSTANCE_SETTINGS = "/api/admin/instance/settings";
+
+function InstanceAccess() {
+  const [saved, setSaved] = useState<InstanceSettings["signupPolicy"] | null>(null);
+  const [policy, setPolicy] = useState<InstanceSettings["signupPolicy"]>("invite_only");
+  const [loadError, setLoadError] = useState("");
+  const action = useAction();
+  useEffect(() => {
+    let live = true;
+    get<InstanceSettings>(INSTANCE_SETTINGS).then(r => {
+      if (live) { setPolicy(r.signupPolicy); setSaved(r.signupPolicy); }
+    }).catch(err => { if (live) setLoadError(message(err)); });
+    return () => { live = false; };
+  }, []);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void action.run(async () => {
+      const r = await patch<InstanceSettings>(INSTANCE_SETTINGS, { signupPolicy: policy });
+      setSaved(r.signupPolicy);
+      toast("Signup policy updated");
+    });
+  };
+  if (loadError) return <ErrorLine error={loadError} />;
+  if (!saved) return <Spinner size={20} />;
+  return (
+    <form className="card section stack" onSubmit={submit}>
+      <h2>Access</h2>
+      <fieldset className="stack" disabled={action.busy}>
+        <legend className="field-label">Who can create an account?</legend>
+        <label><input type="radio" name="signup-policy" checked={policy === "invite_only"} onChange={() => setPolicy("invite_only")} /> Invite only</label>
+        <label><input type="radio" name="signup-policy" checked={policy === "open"} onChange={() => setPolicy("open")} /> Allow public sign-ups</label>
+      </fieldset>
+      <p className="muted">Public sign-up lets anyone who can reach this instance create an account and their own workspace. It never grants access to existing workspaces.</p>
+      <p className="muted">Turning public sign-up off keeps existing accounts, sessions, and valid workspace invites working.</p>
+      <ErrorLine error={action.error} />
+      <div><Submit busy={action.busy} disabled={policy === saved}>Save signup policy</Submit></div>
+    </form>
   );
 }
 
@@ -303,7 +345,7 @@ function Members({ ws, meId, onChanged }: { ws: WorkspaceInfo; meId: string; onC
     if (!confirmDialog(self ? `Leave "${ws.name}"? You will lose access to its bases.` : `Remove ${m.name} from "${ws.name}"?`)) return;
     try {
       await del(`${base}/members/${m.id}`);
-      if (self) return navigate("/");
+      if (self) return router.navigate({ to: "/" });
       setMembers(list => list?.filter(x => x.id !== m.id) ?? null);
     } catch (e) {
       toastError(e);
@@ -332,11 +374,7 @@ function Members({ ws, meId, onChanged }: { ws: WorkspaceInfo; meId: string; onC
           <form className="form-row" onSubmit={invite}>
             <div>
               <label className="field-label" htmlFor="inv-role">Role</label>
-              <select id="inv-role" className="input" value={inviteRole} onChange={e => setInviteRole(e.target.value as Role)}>
-                <option value="editor">Editor</option>
-                <option value="viewer">Viewer</option>
-                <option value="owner">Owner</option>
-              </select>
+              <Combobox id="inv-role" className="input" value={inviteRole} onValueChange={value => setInviteRole(value as Role)} options={[{ value: "editor", label: "Editor" }, { value: "viewer", label: "Viewer" }, { value: "owner", label: "Owner" }]} />
             </div>
             <Submit busy={inviteAction.busy}>Create invite link</Submit>
           </form>
@@ -359,11 +397,7 @@ function Members({ ws, meId, onChanged }: { ws: WorkspaceInfo; meId: string; onC
                   <div className="list-sub">{m.email}</div>
                 </div>
                 {isOwner ? (
-                  <select className="input" value={m.role} onChange={e => setRole(m, e.target.value as Role)} aria-label={`Role of ${m.name}`}>
-                    <option value="owner">Owner</option>
-                    <option value="editor">Editor</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
+                  <Combobox className="input" value={m.role} onValueChange={value => setRole(m, value as Role)} aria-label={`Role of ${m.name}`} options={[{ value: "owner", label: "Owner" }, { value: "editor", label: "Editor" }, { value: "viewer", label: "Viewer" }]} />
                 ) : (
                   <span className="role-chip">{m.role}</span>
                 )}
@@ -460,11 +494,7 @@ function ProviderForm({ ws, provider, saved, disabled, onChanged }: { ws: Worksp
               <div style={{ width: 90 }}><label className="field-label">Port</label><input className="input" value={port} onChange={e => setPort(e.target.value)} inputMode="numeric" required /></div>
             </div>
             <label className="field-label">Security</label>
-            <select className="input" value={security} onChange={e => setSecurity(e.target.value)}>
-              <option value="starttls">STARTTLS (usually port 587)</option>
-              <option value="tls">TLS (usually port 465)</option>
-              <option value="none">None (only for servers on your own network)</option>
-            </select>
+            <Combobox className="input" value={security} onValueChange={value => setSecurity(value)} options={[{ value: "starttls", label: "STARTTLS (usually port 587)" }, { value: "tls", label: "TLS (usually port 465)" }, { value: "none", label: "None (only for servers on your own network)" }]} />
             <label className="field-label">Username</label>
             <input className="input" value={username} onChange={e => setUsername(e.target.value)} autoComplete="off" />
           </>

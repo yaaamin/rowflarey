@@ -2,6 +2,7 @@
 // grid popover editors and the public form page.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Choice, Field, LinkValue, Member } from "../../shared/types";
+import { Combobox as BaseCombobox } from "@base-ui/react/combobox";
 import { COMPUTED_TYPES } from "../../shared/types";
 import { displayCell, formatNumber, parseNumber } from "../../shared/cells";
 import { fileUrl } from "../api";
@@ -272,25 +273,28 @@ function SelectEditor({ field, value, onChange, autoFocus, onDone, noCreate }: {
   const selected: string[] = multi ? ((value as string[]) ?? []) : value ? [value as string] : [];
   const [q, setQ] = useState("");
   const choices = field.options.choices ?? [];
-  const list = useFilter(choices, q, c => c.name);
-  const [active, setActive] = useState(0);
   const exact = choices.some(c => c.name.toLowerCase() === q.trim().toLowerCase());
-  const toggle = (c: Choice) => {
-    if (multi) onChange(selected.includes(c.id) ? selected.filter(id => id !== c.id) : [...selected, c.id]);
-    else {
-      onChange(selected[0] === c.id ? null : c.id);
-      onDone?.();
-    }
-    setQ("");
-  };
-  const create = () => {
-    const name = q.trim();
-    if (!name || noCreate) return;
-    onChange(multi ? [...selected, name] : name, { typecast: true });
-    setQ("");
-    if (!multi) onDone?.();
-  };
+  const items = choices.map(c => ({ ...c, create: false }));
+  if (q.trim() && !exact && !noCreate) items.push({ id: "__create", name: q.trim(), color: "", create: true });
+  const picked = items.filter(c => selected.includes(c.id));
   return (
+    <BaseCombobox.Root
+      inline open multiple={multi} items={items}
+      value={multi ? picked : picked[0] ?? null}
+      inputValue={q}
+      onInputValueChange={setQ}
+      itemToStringLabel={item => item.name}
+      isItemEqualToValue={(a, b) => a.id === b.id}
+      autoHighlight
+      onValueChange={next => {
+        const values = Array.isArray(next) ? next : next ? [next] : [];
+        const created = values.find(c => c.create);
+        if (created) onChange(multi ? [...selected, created.name] : created.name, { typecast: true });
+        else onChange(multi ? values.map(c => c.id) : values[0]?.id ?? null);
+        setQ("");
+        if (!multi) onDone?.();
+      }}
+    >
     <div className="picker">
       {selected.length > 0 && (
         <div className="chips picker-selected">
@@ -299,37 +303,24 @@ function SelectEditor({ field, value, onChange, autoFocus, onDone, noCreate }: {
           ))}
         </div>
       )}
-      <input
+      <BaseCombobox.Input
         className="input"
+        aria-label={field.name}
         placeholder={noCreate ? "Find an option" : choices.length ? "Find or create an option" : "Type to create an option"}
-        value={q}
         autoFocus={autoFocus}
-        onChange={e => { setQ(e.target.value); setActive(0); }}
-        onKeyDown={e => {
-          if (e.key === "ArrowDown") { e.preventDefault(); setActive(a => Math.min(a + 1, list.length - 1)); }
-          if (e.key === "ArrowUp") { e.preventDefault(); setActive(a => Math.max(a - 1, 0)); }
-          if (e.key === "Enter") {
-            e.preventDefault();
-            if (list[active] && (exact || !q.trim() || list.length)) toggle(list[active]);
-            else create();
-          }
-          if (e.key === "Escape") onDone?.();
-        }}
+        onKeyDown={e => { if (e.key === "Escape") onDone?.(); }}
       />
-      <div className="picker-list">
-        {list.map((c, i) => (
-          <button type="button" key={c.id} className={"picker-item" + (i === active ? " active" : "")} onMouseEnter={() => setActive(i)} onClick={() => toggle(c)}>
-            <Chip name={c.name} color={c.color} />
-            {selected.includes(c.id) && <Icon name="check" size={14} />}
-          </button>
-        ))}
-        {q.trim() && !exact && !noCreate && (
-          <button type="button" className="picker-item create" onClick={create}>
-            <Icon name="plus" size={14} /> Create "{q.trim()}"
-          </button>
+      <BaseCombobox.Empty className="muted small">No options found</BaseCombobox.Empty>
+      <BaseCombobox.List className="picker-list">
+        {(c: (typeof items)[number]) => (
+          <BaseCombobox.Item key={c.id} value={c} className={"picker-item" + (c.create ? " create" : "")}>
+            {c.create ? <><Icon name="plus" size={14} /> Create "{c.name}"</> : <Chip name={c.name} color={c.color} />}
+            <BaseCombobox.ItemIndicator><Icon name="check" size={14} /></BaseCombobox.ItemIndicator>
+          </BaseCombobox.Item>
         )}
-      </div>
+      </BaseCombobox.List>
     </div>
+    </BaseCombobox.Root>
   );
 }
 

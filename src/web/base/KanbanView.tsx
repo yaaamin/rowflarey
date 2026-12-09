@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Kanban board: one column per choice of a single select field, cards with drag and drop.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Field, View } from "../../shared/types";
@@ -94,10 +95,7 @@ function GroupSetup({ client, view }: { client: BaseClient; view: View }) {
         {options.length ? (
           <>
             <p className="muted">Choose a single select field. Each of its options becomes a column on this board.</p>
-            <select className="input" value="" disabled={!client.writable} onChange={e => e.target.value && client.updateViewConfig(view.id, { groupFieldId: e.target.value })}>
-              <option value="">Select a field...</option>
-              {options.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
+            <Combobox className="input" value="" disabled={!client.writable} onValueChange={value => value && client.updateViewConfig(view.id, { groupFieldId: value })} options={[{ value: "", label: "Select a field..." }, ...(options.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
           </>
         ) : (
           <>
@@ -122,10 +120,7 @@ function BoardSettings({ client, view, anchor, onClose }: { client: BaseClient; 
   return (
     <CardSettings client={client} view={view} anchor={anchor} onClose={onClose} exclude={view.config.groupFieldId ? [view.config.groupFieldId] : []}>
       <label className="field-label">Group by</label>
-      <select className="input" disabled={!client.writable} value={view.config.groupFieldId ?? ""} onChange={e => client.updateViewConfig(view.id, { groupFieldId: e.target.value || undefined })}>
-        <option value="">None</option>
-        {selects.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-      </select>
+      <Combobox className="input" disabled={!client.writable} value={view.config.groupFieldId ?? ""} onValueChange={value => client.updateViewConfig(view.id, { groupFieldId: value || undefined })} options={[{ value: "", label: "None" }, ...(selects.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
     </CardSettings>
   );
 }

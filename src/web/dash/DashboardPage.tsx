@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // A dashboard: date range, layout editing, widgets on a 12-column grid, the widget editor and drill-down.
 import { useEffect, useMemo, useState } from "react";
 import ReactGridLayout, { useContainerWidth } from "react-grid-layout";
@@ -108,9 +109,7 @@ export default function DashboardPage({ client, dashboard, onExpand }: { client:
       <div className="dash-bar">
         <h2 className="dash-title">{dashboard.name}</h2>
         <div className="grow" />
-        <select className="input dash-range" value={rangeState.preset} onChange={e => setRange({ ...rangeState, preset: e.target.value as RangePreset })} aria-label="Date range">
-          {(Object.keys(PRESET_LABELS) as RangePreset[]).map(p => <option key={p} value={p}>{PRESET_LABELS[p]}</option>)}
-        </select>
+        <Combobox className="input dash-range" value={rangeState.preset} onValueChange={value => setRange({ ...rangeState, preset: value as RangePreset })} aria-label="Date range" options={[...((Object.keys(PRESET_LABELS) as RangePreset[]).map(p => ({ value: p, label: String((PRESET_LABELS[p]) ?? "") })) ?? [])]} />
         {rangeState.preset === "custom" && (
           <>
             <input className="input" type="date" aria-label="From" value={rangeState.custom?.from ?? ""} onChange={e => setRange({ ...rangeState, custom: { from: e.target.value, to: rangeState.custom?.to ?? e.target.value } })} />

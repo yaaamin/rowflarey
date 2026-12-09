@@ -1,6 +1,6 @@
 // Plan limit errors: owners get an Upgrade button, other members are told to ask an owner.
 import { ApiError, getConfig, type LimitInfo } from "./api";
-import { navigate } from "./router";
+import { router } from "./router";
 import type { Role } from "../shared/types";
 
 let current: { workspaceId: string; role: Role } | null = null;
@@ -22,7 +22,7 @@ export function upgradeTarget(limit: LimitInfo): (() => void) | null {
   }
   if (current && billing) {
     const ws = current.workspaceId;
-    return () => navigate(`/settings/billing?ws=${ws}`);
+    return () => router.navigate({ to: "/settings/$tab", params: { tab: "billing" }, search: { ws } });
   }
   return null;
 }

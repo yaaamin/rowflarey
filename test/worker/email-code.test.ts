@@ -178,14 +178,19 @@ describe("email code sign-in", () => {
     await env.DB.prepare("DELETE FROM email_codes WHERE id LIKE 'fill%'").run();
   });
 
-  it("an invalid invite neither creates an account nor uses up the code", async () => {
-    const closed = { ...codeEnv, ALLOW_SIGNUP: "false" };
-    await call("/api/auth/code", { body: { email: "code-badinvite@example.com" }, env: closed });
-    const r = await call("/api/auth/code/verify", { body: { email: "code-badinvite@example.com", code: codeIn(sent[0]), invite: "no-such-invite" }, env: closed });
+  it("rejects an invalid invite without consuming the code, then enforces a policy closed after issuance", async () => {
+    const email = "code-badinvite@example.com";
+    await send(email);
+    const code = codeIn(sent[0]);
+    const r = await call("/api/auth/code/verify", { body: { email, code, invite: "no-such-invite" } });
     expect(r).toMatchObject({ status: 400, json: { error: "This invite link is invalid or expired" } });
-    expect(await env.DB.prepare("SELECT 1 FROM users WHERE email = 'code-badinvite@example.com'").first()).toBeNull();
-    const again = await call("/api/auth/code/verify", { body: { email: "code-badinvite@example.com", code: codeIn(sent[0]) }, env: closed });
-    expect(again).toMatchObject({ status: 403, json: { error: "Sign up is invite-only on this instance" } });
+    await env.DB.prepare("UPDATE instance_settings SET signup_policy = 'invite_only' WHERE id = 1").run();
+    try {
+      expect(await verify(email, code)).toMatchObject({ status: 403, json: { error: "Sign up is invite-only on this instance" } });
+      expect(await env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()).toBeNull();
+    } finally {
+      await env.DB.prepare("UPDATE instance_settings SET signup_policy = 'open' WHERE id = 1").run();
+    }
   });
 
   it("sign-in posts without the x-rf header are refused", async () => {

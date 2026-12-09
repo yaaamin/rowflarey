@@ -53,7 +53,7 @@ const theme: Partial<Theme> = {
   linkColor: "#a8370f",
   headerFontStyle: "600 12.5px",
   baseFontStyle: "13px",
-  fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  fontFamily: '"Inter", sans-serif',
   cellHorizontalPadding: 10,
 };
 
@@ -562,7 +562,15 @@ export default function GridView({ client, view, search, handlers }: { client: B
       const id = rowIds[row];
       if (id === undefined) return;
       const anchor = new DOMRect(e.bounds.x + e.localEventX, e.bounds.y + e.localEventY, 0, 0);
-      const selectedRows = selection.rows.toArray().map(i => rowIds[i]).filter((x): x is number => x !== undefined);
+      const selectedIndices = new Set(selection.rows.toArray());
+      if (!selectedIndices.size) {
+        const ranges = [selection.current?.range, ...(selection.current?.rangeStack ?? [])];
+        for (const range of ranges) {
+          if (!range) continue;
+          for (let i = range.y; i < Math.min(range.y + range.height, rowIds.length); i++) selectedIndices.add(i);
+        }
+      }
+      const selectedRows = [...selectedIndices].map(i => rowIds[i]).filter((x): x is number => x !== undefined);
       const targets = selectedRows.includes(id) ? selectedRows : [id];
       const aiField = fields[col]?.options.ai ? fields[col] : undefined;
       setMenu({
@@ -597,15 +605,27 @@ export default function GridView({ client, view, search, handlers }: { client: B
           },
           "sep",
           {
-            label: targets.length > 1 ? `Delete ${targets.length} records` : "Delete record",
+            label: "Delete record",
             icon: "trash",
             danger: true,
             disabled: !writable,
             onClick: () => {
-              client.deleteRows(tableId, targets);
-              toast(targets.length === 1 ? "Record deleted" : `${targets.length} records deleted`, "info", { label: "Undo", run: () => client.undo() });
+              client.deleteRows(tableId, [id]);
+              toast("Record deleted", "info", { label: "Undo", run: () => client.undo() });
             },
           },
+          ...(selectedRows.length > 1
+            ? ([{
+                label: `Delete ${selectedRows.length} selected records`,
+                icon: "trash",
+                danger: true,
+                disabled: !writable,
+                onClick: () => {
+                  client.deleteRows(tableId, selectedRows);
+                  toast(`${selectedRows.length} records deleted`, "info", { label: "Undo", run: () => client.undo() });
+                },
+              }] as MenuItem[])
+            : []),
         ],
       });
     },
@@ -653,9 +673,9 @@ export default function GridView({ client, view, search, handlers }: { client: B
     [view, rowIds, display, ids, state?.groupKeys, client, writable],
   );
 
-  const onRowAppended = useCallback(() => {
+  const onRowAppended = useCallback(async () => {
     if (!writable) return;
-    client.createRows(tableId, [{}]);
+    await client.createRows(tableId, [{}]);
   }, [client, tableId, writable]);
 
   /** For a value that should match a record of another table but does not, says so on hover. */
@@ -758,7 +778,7 @@ export default function GridView({ client, view, search, handlers }: { client: B
         onColumnMoved={writable ? onColumnMoved : undefined}
         onRowMoved={writable && !view.config.sorts?.length ? onRowMoved : undefined}
         onItemHovered={onItemHovered}
-        trailingRowOptions={writable ? { hint: "Add record", sticky: true, tint: true } : undefined}
+        trailingRowOptions={writable ? { hint: "Click to add record", sticky: false, tint: true } : undefined}
         onRowAppended={writable ? onRowAppended : undefined}
         rightElement={
           writable ? (

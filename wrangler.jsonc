@@ -4,20 +4,20 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
-  "build": { "command": "npm run build:web" },
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "assets": {
     "directory": "dist/client",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/mcp"]
+    "run_worker_first": ["/api/*", "/mcp", "/scalar", "/openapi.json"]
   },
   "durable_objects": { "bindings": [{ "name": "BASE", "class_name": "BaseDO" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BaseDO"] }],
   "d1_databases": [{ "binding": "DB", "database_name": "rowflare", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "rowflare-files" }],
   "triggers": { "crons": ["17 * * * *"] },
-  // MODE: "selfhost" (first user owns the instance, invite-only after that) or "cloud" (open signup + billing).
-  "vars": { "MODE": "selfhost", "ALLOW_SIGNUP": "false" },
+  // Configure INSTANCE_SETUP_CODE as a Worker secret, never as a plaintext var here.
+  // Preserve deployment-managed settings when updating an existing Worker.
+  "keep_vars": true,
   "observability": { "enabled": true }
 }

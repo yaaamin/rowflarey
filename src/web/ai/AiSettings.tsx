@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Workspace settings: model services for AI fields and AI automation steps.
 import { useEffect, useState, type FormEvent } from "react";
 import type { WorkspaceInfo } from "../api";
@@ -140,19 +141,13 @@ function ServiceCard({ ws, saved, disabled, onChanged }: { ws: WorkspaceInfo; sa
         {!saved && (
           <>
             <label className="field-label">Preset</label>
-            <select className="input" value="" onChange={e => preset(e.target.value)} aria-label="Preset">
-              <option value="">Choose a provider to fill the form</option>
-              {PRESETS.map(p => <option key={p.label} value={p.label}>{p.label}</option>)}
-            </select>
+            <Combobox className="input" value="" onValueChange={value => preset(value)} aria-label="Preset" options={[{ value: "", label: "Choose a provider to fill the form" }, ...(PRESETS.map(p => ({ value: p.label, label: String((p.label) ?? "") })) ?? [])]} />
           </>
         )}
         <label className="field-label">Name</label>
         <input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="DeepSeek" required maxLength={60} />
         <label className="field-label">Kind</label>
-        <select className="input" value={kind} onChange={e => setKind(e.target.value as "anthropic" | "openai")}>
-          <option value="openai">OpenAI-compatible</option>
-          <option value="anthropic">Anthropic</option>
-        </select>
+        <Combobox className="input" value={kind} onValueChange={value => setKind(value as "anthropic" | "openai")} options={[{ value: "openai", label: "OpenAI-compatible" }, { value: "anthropic", label: "Anthropic" }]} />
         {kind === "openai" && (
           <>
             <label className="field-label">Address</label>

@@ -24,6 +24,7 @@ async function json<T>(c: AppContext): Promise<T> {
 }
 
 apiV1.get("/bases", async c => {
+  c.header("Cache-Control", "private, no-store");
   const user = c.get("user");
   if (!user) throw new HttpError(401, "Authentication required");
   const { results } = await c.env.DB.prepare("SELECT b.id, b.name, m.role FROM bases b JOIN members m ON m.workspace_id = b.workspace_id WHERE m.user_id = ? ORDER BY b.created_at")
@@ -33,6 +34,7 @@ apiV1.get("/bases", async c => {
 });
 
 apiV1.get("/bases/:base/tables", async c => {
+  c.header("Cache-Control", "private, no-store");
   const a = await baseAccess(c as AppContext, c.req.param("base"), "read");
   const schema = await a.stub.schema();
   return c.json({

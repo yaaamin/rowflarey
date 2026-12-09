@@ -102,15 +102,31 @@ export function Button(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { 
 /** Open modals, newest last: Escape closes only the one on top (a record opened from another record). */
 const openModals: object[] = [];
 
-export function Modal({ title, onClose, children, width = 560, footer }: { title?: ReactNode; onClose: () => void; children: ReactNode; width?: number; footer?: ReactNode }) {
+/** Motion is opt-in; changing the record inside an open dialog stays instant. */
+export function Modal({ title, onClose, children, width = 560, footer, animateEntrance = false, animateExit = false }: { title?: ReactNode; onClose: () => void; children: ReactNode; width?: number; footer?: ReactNode; animateEntrance?: boolean; animateExit?: boolean }) {
   const [self] = useState(() => ({}));
+  const [closing, setClosing] = useState(false);
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useEffect(() => {
+    if (!closing) return;
+    // One cleanup timer, not an animation loop. Also works when transitions
+    // are disabled or the browser doesn't emit transitionend.
+    const timer = window.setTimeout(() => closeRef.current(), 200);
+    return () => window.clearTimeout(timer);
+  }, [closing]);
+  const requestClose = () => {
+    if (closing) return;
+    if (animateExit) setClosing(true);
+    else onClose();
+  };
   useEffect(() => {
     openModals.push(self);
     return () => void openModals.splice(openModals.indexOf(self), 1);
   }, [self]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && openModals[openModals.length - 1] === self) {
+      if (e.key === "Escape" && !document.querySelector("[data-combobox-popup]") && openModals[openModals.length - 1] === self) {
         e.stopPropagation();
         onClose();
       }
@@ -119,12 +135,12 @@ export function Modal({ title, onClose, children, width = 560, footer }: { title
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose, self]);
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ width }} role="dialog" aria-modal="true">
+    <div className={"modal-backdrop" + (animateEntrance ? " modal-entrance" : "")} data-closing={closing} onMouseDown={e => e.target === e.currentTarget && requestClose()}>
+      <div className="modal" style={{ width }} role="dialog" aria-modal="true" {...(closing ? { inert: "" } : {})}>
         {title !== undefined && (
           <div className="modal-head">
             <div className="modal-title">{title}</div>
-            <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <button className="icon-btn" onClick={requestClose} aria-label="Close">
               <Icon name="x" />
             </button>
           </div>
@@ -166,10 +182,12 @@ export function Popover({ anchor, onClose, children, width, align = "start", cla
       if (ref.current?.contains(t)) return;
       if (anchor instanceof HTMLElement && anchor.contains(t)) return;
       // Clicks inside nested portals (menus opened from this popover) do not close it.
-      if ((t as HTMLElement).closest?.(".popover")) return;
+      if ((t as HTMLElement).closest?.(".popover, [data-combobox-popup]")) return;
       onClose();
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[data-combobox-popup]")) onClose();
+    };
     const id = setTimeout(() => document.addEventListener("mousedown", onDown), 0);
     document.addEventListener("keydown", onKey);
     return () => {

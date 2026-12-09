@@ -25,7 +25,8 @@ The Paid plan includes 25 billion rows read per month.
 2. Sign in to Cloudflare. Cloudflare copies the repository into your GitHub or GitLab account and builds it.
 3. Confirm the proposed resource names (the defaults are fine).
 4. Open the URL shown when the deploy finishes, for example `https://rowflare.your-subdomain.workers.dev`.
-5. Sign up right away. The first user to sign up becomes the owner of the instance. After that, other people join by invite.
+5. In your Worker’s **Settings → Variables and Secrets**, add a secret named `INSTANCE_SETUP_CODE`. Generate a private random value, for example with `openssl rand -hex 32`. From a configured checkout you can alternatively use `npx wrangler secret put INSTANCE_SETUP_CODE`.
+6. Reopen the deployed URL and enter the code in **Set up your instance**, along with your name, email, password and first workspace name. No email provider is required. Rowflare signs you in and opens that workspace. Remove the Worker secret after setup; the database already prevents a second claim.
 
 ### What the button creates
 
@@ -33,9 +34,15 @@ The Paid plan includes 25 billion rows read per month.
 | --- | --- |
 | Worker | Serves the web app and the REST API, routes each base to its Durable Object |
 | Durable Object namespace | One SQLite-backed Durable Object per base: rows, fields, views, formulas |
-| D1 database | Users, workspaces, memberships, invites, API tokens |
+| D1 database | Users, workspaces, memberships, invites, API tokens, instance settings |
 | R2 bucket | Attachments, including files copied from Airtable |
 | Cron trigger | Hourly maintenance jobs |
+
+## Registration and instance access
+
+New instances default to **Invite only**. A workspace owner can still invite people from **Settings → Members**. The account that claims the instance is both the first workspace’s owner and an instance admin; workspace ownership alone does not grant instance admin access.
+
+Under **Settings → Instance → Access**, an instance admin can enable **Allow public sign-ups** without redeploying. Anyone who can reach the instance can then create an account and their own workspace, but cannot join an existing workspace without an invite. Turning the setting off preserves existing accounts, sessions and valid invites. Usage is billed to your Cloudflare account; consider restricting network access or adding rate limits before opening registration broadly.
 
 ## Settings (environment variables)
 
@@ -43,8 +50,9 @@ Set these in the Cloudflare dashboard (your Worker, Settings, Variables and Secr
 
 | Variable | Values | What it does |
 | --- | --- | --- |
-| `MODE` | `"selfhost"` (default) or `"cloud"` | Who can sign up. `selfhost`: the first user becomes the owner, everyone else joins by invite. `cloud`: open sign-up for anyone, and a daily system email limit per workspace (below). There are no trials, plans or payments in this repository. |
-| `ALLOW_SIGNUP` | `"false"` (default) or `"true"` | Let anyone who can reach the instance create an account. |
+| `INSTANCE_SETUP_CODE` | secret | Private random code (32–512 characters) for the first setup. Remove after claiming. |
+| `INSTANCE_ADOPTION_CODE` | secret | Separate private random code (32–512 characters) for [admin adoption and recovery](#adopt-or-recover-instance-admin-access). Leave unset otherwise. |
+| `MODE` | `"selfhost"` (default) or `"cloud"` | Retains the legacy daily system email quota in `cloud` mode. It does not control registration after initialization. |
 | `APP_URL` | `https://your-domain` | Public URL of the instance, used to build absolute links. |
 | `SECRET_KEY` | any long random string | Encrypts the AI service keys, Resend API keys and SMTP passwords that workspace owners save. Without it those credentials cannot be stored. Changing it makes saved credentials unreadable, so owners must enter them again. |
 | `EMAIL_FROM` | `automations@your-domain` | Sender address for system email, used with the `EMAIL` binding below. |
@@ -75,7 +83,7 @@ Rowflare uses the first of these that is set up: the `EMAIL` binding with `EMAIL
 
 ### Sign in with an email code instead of passwords (optional)
 
-With `AUTH_EMAIL=code` and one of the account email setups above, people sign in by typing their email and the 6-digit code Rowflare mails to it. There are no passwords: sign-up and log-in are the same page, and the account (with its first workspace) is created when the first code is entered. Codes work once, for 10 minutes, with at most 5 wrong tries; an address gets at most 5 codes an hour, one network address at most 10, and the instance at most 1,000; the page answers the same whether or not an account exists or a limit was reached. Password sign-up, log-in, "Forgot password?" and the password section of Settings are turned off. Without account email the setting has no effect and the instance keeps passwords. Accounts that already have a password sign in with a code from then on.
+After claiming a fresh instance, you can set `AUTH_EMAIL=code` with one of the account email setups above. People sign in by typing their email and the 6-digit code Rowflare mails to it. Sign-up and log-in share a page, but the first correct code only creates an account if public registration is open or the person is accepting a valid invite. Codes work once, for 10 minutes, with at most 5 wrong tries; an address gets at most 5 codes an hour, one network address at most 10, and the instance at most 1,000; the page answers the same whether or not an account exists or a limit was reached. Password sign-up, log-in, "Forgot password?" and the password section of Settings are turned off. Without account email the setting has no effect and the instance keeps passwords. Accounts that already have a password sign in with a code from then on.
 
 These settings are only for account emails; automations' email steps use the mail settings each workspace owner saves under Settings, Email sending.
 
@@ -101,29 +109,31 @@ npx wrangler login
 npm run deploy
 ```
 
-`npm run deploy` builds the web app and deploys the Worker with its Durable Object, D1, R2 and cron bindings. Wrangler creates the D1 database and R2 bucket on the first deploy, and the Worker creates its D1 tables on the first request, so there is no separate migration step.
+`npm run deploy` builds the web app and deploys the Worker with its Durable Object, D1, R2 and cron bindings. Wrangler creates the D1 database and R2 bucket on the first deploy, and the Worker creates its D1 tables on the first request, so there is no separate migration step. Follow steps 5–6 in [one-click deploy](#one-click-deploy) to claim the instance.
 
 ## Docker
 
 The Docker image runs the same Worker code as the Cloudflare deploy, in workerd (Cloudflare's open-source Workers runtime) through Miniflare. Durable Objects, D1 and R2 are stored as SQLite databases and files under `/data`, so mount a volume there.
 
 ```sh
+export INSTANCE_SETUP_CODE="$(openssl rand -hex 32)"
 docker run -d --name rowflare \
   -p 8787:8787 \
   -v rowflare-data:/data \
+  -e INSTANCE_SETUP_CODE \
   -e APP_URL=https://rowflare.example.com \
   ghcr.io/rowflare-oss/rowflare:latest
 ```
 
 The same image is on Docker Hub as `rowflare/rowflare`.
 
-Or with Docker Compose, using the `docker-compose.yml` in the repository:
+Or with Docker Compose, using the `docker-compose.yml` in the repository and the same exported secret:
 
 ```sh
 docker compose up -d
 ```
 
-Open `http://your-server:8787` and sign up right away: the first user becomes the owner. Put a reverse proxy with HTTPS in front of it (Caddy, nginx, Traefik) for anything beyond a local network, and forward WebSocket upgrades on `/api/bases/*/ws` for real-time collaboration.
+Open `/setup` on the instance and enter the code from your deployment environment (`printenv INSTANCE_SETUP_CODE` in a private terminal if you used the example above). Remove the code from the environment and recreate the container after claiming, keeping `/data`. Use the loopback URL for local setup or put a reverse proxy with HTTPS in front of it (Caddy, nginx, Traefik) before sending the code or a password over a network. Forward WebSocket upgrades on `/api/bases/*/ws` for real-time collaboration.
 
 Images are published for `linux/amd64` and `linux/arm64`. Tags: `latest` (main branch), `1.2.3` and `1.2` for releases, and `sha-<commit>`.
 
@@ -159,6 +169,29 @@ With Docker, pull the new image and recreate the container; the data volume is k
 docker compose pull
 docker compose up -d
 ```
+
+### Upgrading an existing accounts database
+
+Back up your data and keep your existing environment settings for the first request to the upgraded Worker. A database with users is already set up: accounts, sessions and invites are unchanged. The Worker imports the old effective registration policy once (`MODE=cloud` or `ALLOW_SIGNUP=true` meant open; otherwise invite-only). After the upgrade, the database wins and you can remove `ALLOW_SIGNUP`. Keep `MODE=cloud` if you rely on its automation-mail quota. No existing user is automatically granted instance admin access.
+
+### Adopt or recover instance admin access
+
+1. Choose an existing Rowflare account you control or trust. Make sure the intended administrator can actually sign in to that account; a workspace role or access to an email address alone is not evidence that an unverified Rowflare account belongs to that person.
+2. Generate a fresh random hex code (`openssl rand -hex 32`). Deploy it as the `INSTANCE_ADOPTION_CODE` secret using Cloudflare Worker settings, a Docker environment variable, or a Helm Kubernetes Secret. It must be different from the original setup code.
+3. Over HTTPS (or local loopback), send the code and the existing account’s email as JSON to `POST /api/setup/adopt` with `x-rf: 1`. For example, with `jq` and `curl`, enter the code without echoing it or putting it in your shell history:
+
+   ```bash
+   read -rsp 'Adoption code: ' code; printf '\n'
+   read -rp 'Existing account email: ' email
+   printf '%s\n%s\n' "$email" "$code" | jq -Rn '{email: input, code: input}' | \
+     curl --fail-with-body -sS -H 'x-rf: 1' -H 'Content-Type: application/json' \
+       --data-binary @- https://rowflare.example.com/api/setup/adopt
+   unset code email
+   ```
+
+4. After `{"ok":true}`, remove the secret and have the designated user reopen **Settings → Instance**. The operation grants that account instance-admin access without changing its password, email verification, sessions or workspace roles. The same code cannot grant access again. Use a new code for another recovery.
+
+If you lost the first admin’s password, use account mail’s password reset if it was configured, or use adoption to designate another accessible existing account. If there is no accessible account or mail recovery, restore a known-good backup or seek help from the deployment operator. Do not delete users or the settings row to reopen setup. Protect backups and remove any bootstrap or adoption secrets before restoring from a backup, since an older database may not record their use.
 
 ## Backups
 

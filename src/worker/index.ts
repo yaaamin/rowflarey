@@ -1,11 +1,14 @@
 // Rowflare Worker: control plane (accounts, workspaces, bases in D1), routing to one Durable Object per base,
 // attachments in R2, public forms and the REST API. Static app assets are served by Workers Assets.
 import { Hono } from "hono";
+import { buildOpenApi, scalarHtml } from "./api-docs";
+import { buildBaseOpenApi } from "./api-docs-schema";
 import { baseAccess, HttpError, ROLE_RANK, stubFor, workspaceMembers, type AppContext, type Vars } from "./access";
 import type { Env } from "./env";
 import { authenticate, clearCookie, hashPassword, randomToken, sha256, verifyPassword, type User } from "./auth";
 import { requireUser } from "./access";
-import { acceptInvite, checkInvite, createAccount, createWorkspace, newId, normalEmail, sessionHeader, signInProvenEmail, signupOpen, syncMembers } from "./accounts";
+import { acceptInvite, checkInvite, createAccount, createWorkspace, newId, normalEmail, sessionHeader, signInProvenEmail, syncMembers } from "./accounts";
+import { adoptAdmin, claimInstance, instanceState, isInstanceAdmin, requireInstanceAdmin, saveSignupPolicy, setupConfigured } from "./instance";
 import { TEMPLATES } from "./templates";
 import type { RowOp, SchemaOp } from "./base-do";
 import type { Role } from "../shared/types";
@@ -28,6 +31,11 @@ export { BaseDO } from "./base-do";
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
+// Public documentation does not need a database or an authenticated session.
+// Build on request so routes registered by hosting extensions are included too.
+app.get("/openapi.json", c => c.json(buildOpenApi(app.routes)));
+app.get("/scalar", c => c.html(scalarHtml));
+
 const id = newId;
 // Behind a TLS-terminating proxy (Docker + Caddy/nginx) the request arrives over http, so APP_URL decides too.
 const isSecure = (c: AppContext) => new URL(c.req.url).protocol === "https:" || /^https:/i.test(c.env.APP_URL ?? "");
@@ -39,7 +47,7 @@ app.onError((err, c) => {
   return c.json({ error: "Internal error" }, 500);
 });
 
-const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/signup", "/api/auth/code", "/api/auth/code/verify"]);
+const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/signup", "/api/auth/code", "/api/auth/code/verify", "/api/setup", "/api/setup/adopt"]);
 
 // Auth for every API call; cookie-authenticated writes must carry a custom header (CSRF guard).
 app.use("/api/*", async (c, next) => {
@@ -53,7 +61,8 @@ app.use("/api/*", async (c, next) => {
   const exempt = c.req.path.startsWith("/api/forms/") || c.req.path.startsWith("/api/shared/") || c.req.path.startsWith("/api/hooks/") || hostingExempt(c.req.path);
   // Sign-in posts need it too, without a session: a form on another site must not sign a visitor into someone else's account.
   const signIn = m === "POST" && SIGN_IN_PATHS.has(c.req.path);
-  if ((auth?.via === "session" || signIn) && m !== "GET" && m !== "HEAD" && !exempt && c.req.header("x-rf") !== "1") throw new HttpError(403, "Missing x-rf header");
+  const sessionWrite = auth?.via === "session" && m !== "GET" && m !== "HEAD" && (!exempt || c.req.path === "/api/admin/instance/settings");
+  if ((signIn || sessionWrite) && c.req.header("x-rf") !== "1") throw new HttpError(403, "Missing x-rf header");
   await next();
 });
 
@@ -71,12 +80,25 @@ function unwrap<T>(r: { ok: true; value: T } | { ok: false; error: string; statu
   return r.value;
 }
 
+// Personalized metadata must never be cached publicly, including authorization errors.
+app.get("/api/bases/:base/openapi.json", async c => {
+  c.header("Cache-Control", "private, no-store");
+  const access = await baseAccess(c, c.req.param("base"), "read");
+  const fieldKeys = c.req.query("fieldKeys") ?? "names";
+  if (fieldKeys !== "names" && fieldKeys !== "ids") throw new HttpError(400, "fieldKeys must be names or ids");
+  return c.json(buildBaseOpenApi(access.base, await access.stub.schema(), access.writable, fieldKeys));
+});
+
 // ---------- config ----------
 
 app.get("/api/config", async c => {
+  c.header("Cache-Control", "no-store");
+  const state = await instanceState(c.env);
   return c.json({
     mode: c.env.MODE ?? "selfhost",
-    signupOpen: await signupOpen(c.env),
+    setupRequired: state.setupRequired,
+    setupConfigured: state.setupRequired && setupConfigured(c.env),
+    signupOpen: !state.setupRequired && state.signupPolicy === "open",
     billing: !!hosting().billing,
     accountMail: !!instanceMailer(c.env),
     emailAuth: emailAuthMode(c.env),
@@ -88,6 +110,49 @@ app.get("/api/config", async c => {
 // ---------- accounts ----------
 
 const validEmail = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+
+app.post("/api/setup", async c => {
+  c.header("Cache-Control", "no-store");
+  const b = await body<Record<string, unknown> | null>(c);
+  const name = String(b?.name ?? "").trim();
+  const email = normalEmail(String(b?.email ?? ""));
+  const workspaceName = String(b?.workspaceName ?? "").trim();
+  const password = typeof b?.password === "string" ? b.password : "";
+  const code = typeof b?.code === "string" ? b.code : "";
+  if (!name || !workspaceName || name.length > 120 || workspaceName.length > 120) throw new HttpError(400, "Enter a name and workspace name (up to 120 characters each)");
+  if (email.length > 254 || !validEmail(email)) throw new HttpError(400, "Enter a valid email");
+  if (password.length < 8 || password.length > 1024) throw new HttpError(400, "Password must be 8 to 1024 characters");
+  const { userId, workspaceId } = await claimInstance(c.env, { name, email, workspaceName, password, code });
+  c.executionCtx.waitUntil(Promise.resolve().then(() => hosting().onWorkspaceCreated?.(c.env, workspaceId, userId))
+    .catch(e => console.error("setup workspace notification failed", e)));
+  c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
+  return c.json({ workspaceId }, 201);
+});
+
+app.post("/api/setup/adopt", async c => {
+  c.header("Cache-Control", "no-store");
+  const b = await body<Record<string, unknown> | null>(c);
+  const email = normalEmail(String(b?.email ?? ""));
+  if (!validEmail(email)) throw new HttpError(400, "Enter the existing account's email");
+  await adoptAdmin(c.env, email, typeof b?.code === "string" ? b.code : "");
+  return c.json({ ok: true });
+});
+
+app.get("/api/admin/instance/settings", async c => {
+  c.header("Cache-Control", "private, no-store");
+  await requireInstanceAdmin(c);
+  const { signupPolicy } = await instanceState(c.env);
+  return c.json({ signupPolicy });
+});
+
+app.patch("/api/admin/instance/settings", async c => {
+  c.header("Cache-Control", "private, no-store");
+  const user = await requireInstanceAdmin(c);
+  const signupPolicy = (await body<{ signupPolicy?: unknown } | null>(c))?.signupPolicy;
+  if (signupPolicy !== "open" && signupPolicy !== "invite_only") throw new HttpError(400, "Choose open or invite_only");
+  await saveSignupPolicy(c.env, user.id, signupPolicy);
+  return c.json({ signupPolicy });
+});
 
 /** Password routes exist only in password mode, the code routes only in code mode. */
 function requireEmailAuth(c: AppContext, mode: "password" | "code") {
@@ -122,11 +187,9 @@ app.post("/api/auth/signup", async c => {
   const b = await body<{ email: string; password: string; name?: string; invite?: string }>(c);
   const email = normalEmail(String(b.email ?? ""));
   if (!validEmail(email)) throw new HttpError(400, "Enter a valid email");
-  if (String(b.password ?? "").length < 8) throw new HttpError(400, "Password must be at least 8 characters");
-  const open = await signupOpen(c.env);
-  if (!open && !b.invite) throw new HttpError(403, "Sign up is invite-only on this instance");
-  if (await c.env.DB.prepare("SELECT 1 x FROM users WHERE email = ?").bind(email).first()) throw new HttpError(400, "An account with this email already exists");
-  const userId = await createAccount(c.env, { email, name: String(b.name ?? ""), passwordHash: await hashPassword(b.password), verified: false, invite: b.invite });
+  const password = String(b.password ?? "");
+  if (password.length < 8 || password.length > 1024) throw new HttpError(400, "Password must be 8 to 1024 characters");
+  const userId = await createAccount(c.env, { email, name: String(b.name ?? ""), password, verified: false, invite: b.invite ? String(b.invite) : undefined });
   c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
   c.executionCtx.waitUntil(sendVerify(c, userId, email).catch(e => console.error("verification email failed", e)));
   return c.json({ ok: true });
@@ -221,9 +284,13 @@ app.post("/api/auth/logout", async c => {
 });
 
 app.get("/api/auth/me", async c => {
+  c.header("Cache-Control", "private, no-store");
   const u = c.get("user");
   if (!u) return c.json({ user: null, workspaces: [] });
-  return c.json({ user: { ...u, emailVerified: await emailVerified(c.env, u.id) }, workspaces: await listWorkspaces(c.env, u.id) });
+  return c.json({
+    user: { ...u, emailVerified: await emailVerified(c.env, u.id), instanceAdmin: c.get("via") === "session" && await isInstanceAdmin(c.env, u.id) },
+    workspaces: await listWorkspaces(c.env, u.id),
+  });
 });
 
 app.patch("/api/auth/me", async c => {
@@ -335,11 +402,11 @@ app.post("/api/workspaces/:ws/invites", async c => {
 });
 
 app.get("/api/invites/:id", async c => {
-  const inv = await c.env.DB.prepare("SELECT i.role, i.expires_at, w.name FROM invites i JOIN workspaces w ON w.id = i.workspace_id WHERE i.id = ?")
+  const inv = await c.env.DB.prepare("SELECT i.role, i.expires_at, i.workspace_id, w.name FROM invites i JOIN workspaces w ON w.id = i.workspace_id WHERE i.id = ?")
     .bind(c.req.param("id"))
-    .first<{ role: Role; expires_at: number; name: string }>();
+    .first<{ role: Role; expires_at: number; workspace_id: string; name: string }>();
   if (!inv || inv.expires_at < Date.now()) throw new HttpError(404, "This invite link is invalid or expired");
-  return c.json({ workspace: inv.name, role: inv.role });
+  return c.json({ workspace: inv.name, workspaceId: inv.workspace_id, role: inv.role });
 });
 
 app.post("/api/invites/:id/accept", async c => {

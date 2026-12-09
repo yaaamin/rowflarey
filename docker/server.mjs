@@ -21,8 +21,8 @@ if (!existsSync(optionsPath)) {
 mkdirSync(dataDir, { recursive: true });
 
 // Environment variables that the Worker reads; see docs/self-hosting.md.
-const VARS = ["MODE", "ALLOW_SIGNUP", "APP_URL", "BENCH_TOKEN", "SECRET_KEY", "AUTOMATION_ALLOW_PRIVATE", "AUTOMATION_MONTHLY_RUNS", "AI_WORKERS_MONTHLY_CALLS", "MAIL_PROVIDER", "MAIL_FROM", "RESEND_API_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USERNAME", "SMTP_PASSWORD"];
-const bindings = { MODE: "selfhost", ALLOW_SIGNUP: "false" };
+const VARS = ["MODE", "ALLOW_SIGNUP", "INSTANCE_SETUP_CODE", "INSTANCE_ADOPTION_CODE", "APP_URL", "BENCH_TOKEN", "SECRET_KEY", "AUTOMATION_ALLOW_PRIVATE", "AUTOMATION_MONTHLY_RUNS", "AI_WORKERS_MONTHLY_CALLS", "AUTH_EMAIL", "MAIL_PROVIDER", "MAIL_FROM", "RESEND_API_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USERNAME", "SMTP_PASSWORD"];
+const bindings = { MODE: "selfhost" };
 for (const name of VARS) if (process.env[name]) bindings[name] = process.env[name];
 
 // Written by docker/export-options.mjs from wrangler.jsonc.

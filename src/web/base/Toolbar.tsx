@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // View toolbar: hide fields, filter, sort, row height, search, export.
 import { useEffect, useRef, useState } from "react";
 import type { FilterSpec, GroupLevel, SortSpec, View } from "../../shared/types";
@@ -14,7 +15,12 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
   const hidden = view.config.hidden?.length ?? 0;
   const st = client.viewState(view.id);
   const count = st ? st.total ?? st.ids.length : undefined;
-  const toggle = (kind: "hide" | "filter" | "sort" | "height" | "group" | "share") => (e: React.MouseEvent<HTMLButtonElement>) => setOpen(o => (o?.kind === kind ? null : { kind, anchor: e.currentTarget }));
+  const toggle = (kind: "hide" | "filter" | "sort" | "height" | "group" | "share") => (e: React.MouseEvent<HTMLButtonElement>) => {
+    // React clears currentTarget after dispatch; state updaters can run later,
+    // especially when an outside mousedown has just dismissed another panel.
+    const anchor = e.currentTarget;
+    setOpen(o => (o?.kind === kind ? null : { kind, anchor }));
+  };
   const showGridTools = view.type !== "form";
   return (
     <div className="toolbar">
@@ -180,13 +186,8 @@ function SortPanel({ client, view, anchor, onClose }: { client: BaseClient; view
       {sorts.length === 0 && <p className="muted small" style={{ margin: "4px 4px 10px" }}>Records are in manual order. Drag rows in the grid to reorder.</p>}
       {sorts.map((s, i) => (
         <div key={i} className="filter-row">
-          <select className="input" value={s.fieldId} onChange={e => set(sorts.map((x, j) => (j === i ? { ...x, fieldId: e.target.value } : x)))}>
-            {fields.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select>
-          <select className="input" value={s.dir} onChange={e => set(sorts.map((x, j) => (j === i ? { ...x, dir: e.target.value as "asc" | "desc" } : x)))}>
-            <option value="asc">First to last</option>
-            <option value="desc">Last to first</option>
-          </select>
+          <Combobox className="input" value={s.fieldId} onValueChange={value => set(sorts.map((x, j) => (j === i ? { ...x, fieldId: value } : x)))} options={[...(fields.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
+          <Combobox className="input" value={s.dir} onValueChange={value => set(sorts.map((x, j) => (j === i ? { ...x, dir: value as "asc" | "desc" } : x)))} options={[{ value: "asc", label: "First to last" }, { value: "desc", label: "Last to first" }]} />
           <button className="icon-btn" onClick={() => set(sorts.filter((_, j) => j !== i))} aria-label="Remove sort"><Icon name="x" size={14} /></button>
         </div>
       ))}
@@ -209,13 +210,8 @@ function GroupPanel({ client, view, anchor, onClose }: { client: BaseClient; vie
       {levels.length === 0 && <div className="muted small" style={{ padding: "2px 2px 8px" }}>Group records by up to 3 fields.</div>}
       {levels.map((g, i) => (
         <div key={i} className="filter-row">
-          <select className="input" value={g.fieldId} onChange={e => set(levels.map((x, j) => (j === i ? { ...x, fieldId: e.target.value } : x)))}>
-            {options.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select>
-          <select className="input" value={g.dir} onChange={e => set(levels.map((x, j) => (j === i ? { ...x, dir: e.target.value as "asc" | "desc" } : x)))}>
-            <option value="asc">First to last</option>
-            <option value="desc">Last to first</option>
-          </select>
+          <Combobox className="input" value={g.fieldId} onValueChange={value => set(levels.map((x, j) => (j === i ? { ...x, fieldId: value } : x)))} options={[...(options.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
+          <Combobox className="input" value={g.dir} onValueChange={value => set(levels.map((x, j) => (j === i ? { ...x, dir: value as "asc" | "desc" } : x)))} options={[{ value: "asc", label: "First to last" }, { value: "desc", label: "Last to first" }]} />
           <button className="icon-btn" aria-label="Remove group" onClick={() => set(levels.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
         </div>
       ))}

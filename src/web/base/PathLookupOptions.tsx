@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Field dialog settings for path lookups (target table, direction, target conditions, links used) and for the
 // dependency direction of link fields, which path lookups follow.
 import { useMemo } from "react";
@@ -17,19 +18,14 @@ export function LinkDependency({ client, tableId, opts, set }: { client: BaseCli
   return (
     <div>
       <label className="field-label">Dependency</label>
-      <select
+      <Combobox
         className="input"
         value={value}
         aria-label="Dependency"
-        onChange={e => {
-          const v = e.target.value;
+        onValueChange={value => {
+          const v = value;
           set(v === "none" ? { pathRole: "none", dependsOn: depends } : { pathRole: "dependency", dependsOn: v === "depends" });
-        }}
-      >
-        <option value="depends">This record depends on the linked record</option>
-        <option value="dependedOn">The linked record depends on this record</option>
-        <option value="none">Not a dependency</option>
-      </select>
+        }} options={[{ value: "depends", label: "This record depends on the linked record" }, { value: "dependedOn", label: "The linked record depends on this record" }, { value: "none", label: "Not a dependency" }]} />
       <p className="muted small">
         {value === "none"
           ? "Path lookups never walk through this link."
@@ -61,26 +57,19 @@ export function PathLookupOptions({ client, tableId, opts, set }: { client: Base
     <div className="stack">
       <div>
         <label className="field-label">Collect records from</label>
-        <select
+        <Combobox
           className="input"
           value={target ?? ""}
           aria-label="Target table"
-          onChange={e => {
-            const t = e.target.value || undefined;
+          onValueChange={value => {
+            const t = value || undefined;
             set({ targetTableId: t, pathDirection: t && !down.has(t) && up.has(t) ? "dependencies" : "dependents", excludeLinkFieldIds: [], targetFilter: undefined });
-          }}
-        >
-          <option value="">Choose a table</option>
-          {targets.map(t => <option key={t.id} value={t.id}>{t.name}{t.id === tableId ? " (this table)" : ""}</option>)}
-        </select>
+          }} options={[{ value: "", label: "Choose a table" }, ...(targets.map(t => ({ value: t.id, label: [(t.name), (t.id === tableId ? " (this table)" : "")].join("") })) ?? [])]} />
       </div>
       {target && both && (
         <div>
           <label className="field-label">Direction</label>
-          <select className="input" value={dir} aria-label="Direction" onChange={e => set({ pathDirection: e.target.value as PathDirection, excludeLinkFieldIds: [] })}>
-            <option value="dependents">Records that depend on this one</option>
-            <option value="dependencies">Records this one depends on</option>
-          </select>
+          <Combobox className="input" value={dir} aria-label="Direction" onValueChange={value => set({ pathDirection: value as PathDirection, excludeLinkFieldIds: [] })} options={[{ value: "dependents", label: "Records that depend on this one" }, { value: "dependencies", label: "Records this one depends on" }]} />
         </div>
       )}
       {target && (

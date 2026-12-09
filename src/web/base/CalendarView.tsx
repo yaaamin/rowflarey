@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Calendar view: month and week layouts, multi-day bars, drag to reschedule or resize, click to create.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Cells, Field, View } from "../../shared/types";
@@ -309,14 +310,9 @@ function CalendarBody({ client, view, search, onExpand, start, end, options }: P
         {settings && (
           <Popover anchor={settings} onClose={() => setSettings(null)} width={280} align="end" className="kb-settings">
             <label className="field-label">Date field</label>
-            <select className="input" disabled={!client.writable} value={start.id} onChange={e => client.updateViewConfig(view.id, { dateFieldId: e.target.value })}>
-              {options.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
+            <Combobox className="input" disabled={!client.writable} value={start.id} onValueChange={value => client.updateViewConfig(view.id, { dateFieldId: value })} options={[...(options.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
             <label className="field-label">End date (optional)</label>
-            <select className="input" disabled={!client.writable} value={end?.id ?? ""} onChange={e => client.updateViewConfig(view.id, { endDateFieldId: e.target.value || undefined })}>
-              <option value="">None</option>
-              {options.filter(f => f.id !== start.id).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
+            <Combobox className="input" disabled={!client.writable} value={end?.id ?? ""} onValueChange={value => client.updateViewConfig(view.id, { endDateFieldId: value || undefined })} options={[{ value: "", label: "None" }, ...(options.filter(f => f.id !== start.id).map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
           </Popover>
         )}
       </div>

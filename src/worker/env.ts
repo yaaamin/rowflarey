@@ -6,7 +6,12 @@ export interface Env {
   FILES: R2Bucket;
   ASSETS: Fetcher;
   MODE?: string;
+  /** Read only when upgrading a database without instance settings. */
   ALLOW_SIGNUP?: string;
+  /** Deployment-managed, high-entropy code for the first claim. */
+  INSTANCE_SETUP_CODE?: string;
+  /** Separate one-use deployment secret for granting an existing account instance admin. */
+  INSTANCE_ADOPTION_CODE?: string;
   APP_URL?: string;
   BENCH_TOKEN?: string;
   /** Automation runs per base per month; "0" means no limit. Default 10000. */

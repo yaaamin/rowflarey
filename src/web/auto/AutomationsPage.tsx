@@ -1,9 +1,10 @@
+import { Combobox } from "../Combobox";
 // The automations of a base: the list, the flow editor with its settings panels, test runs and the run log.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { RECORD_SOURCES, triggerTableId, type Automation, type AutomationConfig, type AutomationRun } from "../../shared/automations";
 import { useBase, type BaseClient } from "../base/client";
-import { navigate } from "../router";
+import { useNavigate } from "@tanstack/react-router";
 import { Button, Icon, Menu, Modal, Spinner, type MenuItem } from "../ui";
 import { toast, toastError } from "../toast";
 import { automationOp, listAutomations, testRun, webhookUrl, type AutomationList } from "./api";
@@ -31,6 +32,7 @@ function useNarrow(): boolean {
 }
 
 export default function AutomationsPage({ client, automationId }: { client: BaseClient; automationId?: string }) {
+  const navigate = useNavigate();
   useBase(client);
   const [data, setData] = useState<AutomationList | null>(null);
   const [error, setError] = useState("");
@@ -58,7 +60,9 @@ export default function AutomationsPage({ client, automationId }: { client: Base
       off();
     };
   }, [client, load]);
-  const go = useCallback((id?: string, replace = false) => navigate(`/base/${client.baseId}/automations${id ? "/" + id : ""}`, { replace }), [client.baseId]);
+  const go = useCallback((autoId?: string, replace = false) => autoId
+    ? navigate({ to: "/base/$baseId/automations/$autoId", params: { baseId: client.baseId, autoId }, replace })
+    : navigate({ to: "/base/$baseId/automations", params: { baseId: client.baseId }, replace }), [client.baseId, navigate]);
   const selected = data?.automations.find(a => a.id === automationId) ?? null;
   useEffect(() => {
     if (data && !selected && data.automations.length && !narrow) go(data.automations[0].id, true);
@@ -148,6 +152,7 @@ export default function AutomationsPage({ client, automationId }: { client: Base
 }
 
 function AutomationEditor({ client, automation, data, readOnly, onList, onDeleted }: { client: BaseClient; automation: Automation; data: AutomationList; readOnly: boolean; onList: (list: Automation[]) => void; onDeleted: () => void }) {
+  const navigate = useNavigate();
   const fields = client.schema.fields;
   const shown = () => toDisplayConfig(automation.config, fields);
   const [name, setName] = useState(automation.name);
@@ -198,7 +203,7 @@ function AutomationEditor({ client, automation, data, readOnly, onList, onDelete
         automationOp(client.baseId, { op: "create", name: `${name} copy`, config: toStoredConfig(draft, fields) })
           .then(r => {
             onList(r.automations);
-            navigate(`/base/${client.baseId}/automations/${r.id}`);
+            if (r.id) void navigate({ to: "/base/$baseId/automations/$autoId", params: { baseId: client.baseId, autoId: r.id } });
           })
           .catch(toastError),
     },
@@ -303,9 +308,7 @@ function TestDialog({ client, automation, onClose, onDone }: { client: BaseClien
         ) : (
           <label className="auto-field">
             <span className="auto-field-label">Record</span>
-            <select className="input" value={recordId ?? ""} onChange={e => setRecordId(Number(e.target.value))}>
-              {records.map(r => <option key={r.id} value={r.id}>{r.t || `Record ${r.id}`}</option>)}
-            </select>
+            <Combobox className="input" value={recordId ?? ""} onValueChange={value => setRecordId(Number(value))} options={[...(records.map(r => ({ value: r.id, label: String((r.t || `Record ${r.id}`) ?? "") })) ?? [])]} />
           </label>
         ))}
       {t.type === "webhook" && (

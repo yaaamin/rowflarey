@@ -1,5 +1,6 @@
 # Local settings for `wrangler dev`. Copy to .dev.vars (git-ignored).
-ALLOW_SIGNUP=true
+# Local-only example for /setup. Use a private random code on any real deployment.
+INSTANCE_SETUP_CODE=local-only-rowflare-instance-setup-code
 BENCH_TOKEN=local-bench-token
 # Encrypts AI service keys and mail credentials saved by workspace owners.
 SECRET_KEY=local-secret-key-change-me

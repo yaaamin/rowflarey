@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // The run log of one automation: newest first, filtered by status, with each step's input and output.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Automation, AutomationRun, RunStatus, StepLog } from "../../shared/automations";
@@ -102,10 +103,7 @@ export function RunsPanel({ client, automation }: { client: BaseClient; automati
   return (
     <div className="runs">
       <div className="runs-bar">
-        <select className="input runs-filter" value={status} onChange={e => setStatus(e.target.value)} aria-label="Status">
-          <option value="">All runs</option>
-          {(["failed", "succeeded", "waiting_retry", "queued", "skipped"] as RunStatus[]).map(s => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-        </select>
+        <Combobox className="input runs-filter" value={status} onValueChange={value => setStatus(value)} aria-label="Status" options={[{ value: "", label: "All runs" }, ...((["failed", "succeeded", "waiting_retry", "queued", "skipped"] as RunStatus[]).map(s => ({ value: s, label: String((STATUS_LABELS[s]) ?? "") })) ?? [])]} />
         <Button small variant="ghost" icon="undo" onClick={() => load().catch(toastError)}>Refresh</Button>
       </div>
       {!runs ? (

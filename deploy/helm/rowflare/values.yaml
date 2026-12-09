@@ -16,10 +16,8 @@ rowflare:
   # Public URL of the instance (for example https://rowflare.example.com), used to build absolute links
   # such as invites. Leave empty to derive links from the request.
   appUrl: ""
-  # "selfhost": the first account becomes the owner and everyone else joins by invite.
+  # Use "cloud" to retain the legacy system-email quota; sign-up policy is managed in Rowflare.
   mode: selfhost
-  # Let anyone who can reach the instance create an account.
-  allowSignup: false
   # Encrypts the AI service keys, Resend API keys and SMTP passwords that workspace owners save.
   # Leave empty to generate a random key once; it is kept across upgrades.
   # Changing it later makes saved credentials unreadable.
@@ -34,7 +32,8 @@ extraEnv: []
 #  - name: MAIL_PROVIDER
 #    value: smtp
 
-# Extra environment from Secrets or ConfigMaps, for example SMTP_PASSWORD.
+# Extra environment from Secrets or ConfigMaps. For first-run setup, reference a Secret
+# containing INSTANCE_SETUP_CODE (a private random string of at least 32 characters).
 extraEnvFrom: []
 
 persistence:

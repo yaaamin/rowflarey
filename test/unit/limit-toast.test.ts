@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../src/web/router", () => ({ navigate: () => undefined }));
+vi.mock("../../src/web/router", () => ({ router: { navigate: () => undefined } }));
 import { ApiError } from "../../src/web/api";
 import { fmtUsage, limitOf, limitToast, setLimitContext } from "../../src/web/limits";
 

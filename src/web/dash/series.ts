@@ -131,6 +131,7 @@ export function chartOption(w: Widget, d: ChartData, ctx: ChartCtx): Record<stri
   if (w.type === "pie") {
     const values = d.series[0]?.data ?? [];
     return {
+      textStyle: { fontFamily: "Inter, sans-serif" },
       tooltip: { trigger: "item", valueFormatter: ctx.format },
       legend: { type: "scroll", bottom: 0, textStyle: { color: ink } },
       series: [
@@ -149,6 +150,7 @@ export function chartOption(w: Widget, d: ChartData, ctx: ChartCtx): Record<stri
   const cat = { type: "category", data: labels, axisLabel: { color: muted, interval: few ? 0 : "auto", hideOverlap: true, width: horizontal ? 120 : 90, overflow: "truncate" }, axisLine: { lineStyle: { color: line } } };
   const val = { type: "value", axisLabel: { color: muted, formatter: ctx.format }, splitLine: { lineStyle: { color: line } } };
   return {
+    textStyle: { fontFamily: "Inter, sans-serif" },
     grid: { left: 8, right: 16, top: two ? 32 : 16, bottom: 8, containLabel: true },
     tooltip: { trigger: "axis", valueFormatter: ctx.format },
     legend: two ? { type: "scroll", top: 0, textStyle: { color: ink } } : undefined,

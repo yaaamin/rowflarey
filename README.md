@@ -32,7 +32,7 @@ Not in scope: interfaces and app builders, an AI chat assistant inside the app, 
 
 It deploys on the Cloudflare **Workers Free plan for $0**, which is enough to try it and for small bases. For a team we recommend the **Workers Paid plan ($5/month)**: the free plan allows 10 ms of CPU per request and 5 million SQLite rows read per day, which a 50,000-row base exhausts with about 100 filters a day.
 
-**One click:** use the Deploy button above. Cloudflare forks this repository into your GitHub or GitLab account and creates the Worker, the Durable Object namespace, a D1 database, an R2 bucket and an hourly cron. Open the deployed URL and sign up: the first account becomes the owner, everyone else joins by invite.
+**One click:** use the Deploy button above. Cloudflare forks this repository into your GitHub or GitLab account and creates the Worker, the Durable Object namespace, a D1 database, an R2 bucket and an hourly cron. In the Worker’s **Settings → Variables and Secrets**, add a private random `INSTANCE_SETUP_CODE` secret (`openssl rand -hex 32`). Open the deployed URL and use that code to set up your admin account and first workspace. Registration starts invite-only; manage it in **Settings → Instance → Access**.
 
 **From the command line:**
 
@@ -47,17 +47,18 @@ npm run deploy
 **With Docker, on any server:** no Cloudflare account needed. The image runs the same Worker code in workerd, Cloudflare's open-source Workers runtime, with Durable Objects, D1 and R2 stored as local files in `/data`.
 
 ```sh
-docker run -d --name rowflare -p 8787:8787 -v rowflare-data:/data ghcr.io/rowflare-oss/rowflare:latest
+export INSTANCE_SETUP_CODE="$(openssl rand -hex 32)"
+docker run -d --name rowflare -p 8787:8787 -v rowflare-data:/data -e INSTANCE_SETUP_CODE ghcr.io/rowflare-oss/rowflare:latest
 ```
 
-Or use the [`docker-compose.yml`](docker-compose.yml) in this repository: `docker compose up -d`.
+Or use the [`docker-compose.yml`](docker-compose.yml) in this repository: `docker compose up -d` with the same exported code. Open `/setup` and enter the code to claim your instance.
 
-Settings, updates, backups and costs: [docs/self-hosting.md](docs/self-hosting.md).
+Settings, upgrades, admin recovery, backups and costs: [docs/self-hosting.md](docs/self-hosting.md).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `MODE` | `selfhost` | `selfhost`: first user owns the instance, invite-only after that. `cloud`: open sign-up. |
-| `ALLOW_SIGNUP` | `false` | Let anyone who can reach the instance create an account. |
+| `INSTANCE_SETUP_CODE` | unset | One-time operator secret for a fresh instance. Remove it after setup. |
+| `INSTANCE_ADOPTION_CODE` | unset | Separate one-time operator secret for granting admin access to an existing account. |
 | `APP_URL` | | Public URL of the instance, used to build absolute links. |
 | `BENCH_TOKEN` | | Enables the load-test endpoints under `/api/_bench`. Leave unset in production. |
 
@@ -76,7 +77,7 @@ npm test                 # unit tests (formula engine) and Worker integration te
 npm run typecheck
 ```
 
-Copy `.dev.vars.example` to `.dev.vars` to enable sign-up and the load-test endpoints locally. The marketing site and docs site live in a separate repository, `rowflare-web`.
+Copy `.dev.vars.example` to `.dev.vars` for a local-only setup code and to enable the load-test endpoints. Open `/setup` to create your local admin. The marketing site and docs site live in a separate repository, `rowflare-web`.
 
 Layout:
 

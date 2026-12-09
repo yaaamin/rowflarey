@@ -199,10 +199,10 @@ describe("HTTP API", () => {
     expect((await anon.req("GET", `/api/forms/${share}/links/nope?q=x`)).status).toBe(404);
   });
 
-  it("keeps self-hosted signup closed after the first user when ALLOW_SIGNUP is false", async () => {
-    // The test environment sets ALLOW_SIGNUP=true; the closed path is covered by checking the config flag logic.
+  it("reports the initialized instance's effective signup policy without caching it", async () => {
     const cfg = await new Client().req("GET", "/api/config");
-    expect(cfg.json.signupOpen).toBe(true);
+    expect(cfg.json).toMatchObject({ setupRequired: false, signupOpen: true });
+    expect(cfg.headers.get("Cache-Control")).toBe("no-store");
     expect(env.MODE).toBe("selfhost");
   });
 });

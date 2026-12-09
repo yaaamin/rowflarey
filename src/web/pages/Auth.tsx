@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { get, getConfig, post, type AppConfig, type Me } from "../api";
-import { Link, navigate } from "../router";
+import { ApiError, get, getConfig, post, type AppConfig, type Me } from "../api";
+import { Link, Navigate, useSearch } from "@tanstack/react-router";
+import { router } from "../router";
+import { authSearch } from "../route-search";
 import { Button, Icon, Logo, Spinner } from "../ui";
 import { toastError } from "../toast";
 import type { Role } from "../../shared/types";
-import { safeNextPath, signInErrorText } from "../../shared/sign-in";
+import { signInErrorText } from "../../shared/sign-in";
 import "./pages.css";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -17,11 +19,9 @@ function useConfig(): AppConfig | null {
   return config;
 }
 
-function nextPath(): string {
-  return safeNextPath(new URLSearchParams(location.search).get("next"));
+function useAuthSearch() {
+  return useSearch({ strict: false, select: search => authSearch(search) });
 }
-
-const errorParam = () => signInErrorText(new URLSearchParams(location.search).get("error"));
 
 /** A hosting's sign-in url with the page's invite and next path, so they survive the trip to the provider. */
 function optionUrl(url: string, invite?: string, next?: string): string {
@@ -110,8 +110,8 @@ function CodeForm({ invite, onDone }: { invite?: string; onDone: () => void }) {
 
 /** The one sign-in page of an instance without passwords: sign-up and log-in are the same. */
 function CodeSignIn({ config }: { config: AppConfig }) {
-  const next = nextPath();
-  const error = errorParam();
+  const { next, error: errorCode } = useAuthSearch();
+  const error = signInErrorText(errorCode);
   return (
     <Shell
       title="Sign in to Rowflare"
@@ -119,7 +119,7 @@ function CodeSignIn({ config }: { config: AppConfig }) {
     >
       {error && <div className="page-err auth-error" role="alert">{error}</div>}
       <SignInOptions config={config} next={next} />
-      <CodeForm onDone={() => navigate(next)} />
+      <CodeForm onDone={() => router.navigate({ href: next })} />
     </Shell>
   );
 }
@@ -212,11 +212,60 @@ function SignupForm({ invite, onDone, submitText = "Create account" }: { invite?
   );
 }
 
+export function Setup() {
+  const config = useConfig();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    setBusy(true);
+    setError("");
+    try {
+      const { workspaceId } = await post<{ workspaceId: string }>("/api/setup", fields);
+      await router.navigate({ to: "/", search: { ws: workspaceId }, replace: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        await router.navigate({ to: "/", replace: true });
+        return;
+      }
+      setError(message(err));
+      setBusy(false);
+    }
+  };
+  if (!config) return <div className="center-page"><Spinner size={24} /></div>;
+  if (!config.setupRequired) return <Navigate to="/" replace />;
+  return (
+    <Shell title="Set up your instance" subtitle="Create your administrator account and first workspace. No email provider is required.">
+      {!config.setupConfigured ? (
+        <div className="stack">
+          <div className="page-note">
+            In Cloudflare, open your Rowflare Worker’s <strong>Settings → Variables and Secrets</strong> and add a secret named <code>INSTANCE_SETUP_CODE</code>. Use a random code of at least 32 characters. For Docker or Helm, set the equivalent deployment secret. Then refresh this page.
+          </div>
+          <Button onClick={() => window.location.reload()}>Refresh setup</Button>
+        </div>
+      ) : (
+        <form className="auth-form" onSubmit={submit}>
+          <Field label="Name" name="name" autoComplete="name" required maxLength={120} autoFocus />
+          <Field label="Email" name="email" type="email" autoComplete="email" required maxLength={254} />
+          <Field label="Password" name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={1024} />
+          <Field label="First workspace name" name="workspaceName" required maxLength={120} />
+          <Field label="One-time setup code" name="code" type="password" autoComplete="off" required maxLength={512} />
+          {error && <div className="page-err" role="alert">{error}</div>}
+          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy && <Spinner size={14} />} Set up Rowflare</button>
+          <p className="small muted">New accounts can join by invite only. Change this later in Settings → Instance.</p>
+        </form>
+      )}
+    </Shell>
+  );
+}
+
 export function Login() {
   const config = useConfig();
-  const next = nextPath();
-  const error = errorParam();
+  const { next, error: errorCode } = useAuthSearch();
+  const error = signInErrorText(errorCode);
   if (!config) return <div className="center-page"><Spinner size={24} /></div>;
+  if (config.setupRequired) return <Navigate to="/setup" replace />;
   if (config.emailAuth === "code") return <CodeSignIn config={config} />;
   return (
     <Shell
@@ -226,38 +275,34 @@ export function Login() {
     >
       {error && <div className="page-err auth-error" role="alert">{error}</div>}
       <SignInOptions config={config} next={next} />
-      <LoginForm onDone={() => navigate(next)} />
+      <LoginForm onDone={() => router.navigate({ href: next })} />
     </Shell>
   );
 }
 
 export function Signup() {
+  const { next } = useAuthSearch();
   const config = useConfig();
   if (!config) return <div className="center-page"><Spinner size={24} /></div>;
-  if (config.emailAuth === "code") return <CodeSignIn config={config} />;
+  if (config.setupRequired) return <Navigate to="/setup" replace />;
   if (!config.signupOpen) {
     return (
       <Shell title="Invite only" foot={<span>Already have an account? <Link to="/login" className="text-link">Log in</Link></span>}>
         <div className="page-note">
           This Rowflare instance is invite-only. Ask a workspace owner for an invite link.
-          <br />
-          On a self-hosted instance the first account becomes the owner, and sign-up then stays closed unless the server sets ALLOW_SIGNUP=true.
         </div>
       </Shell>
     );
   }
-  const subtitle =
-    config.mode === "cloud"
-      ? "Unlimited members in every workspace."
-      : "On a new self-hosted instance, the first account becomes the owner.";
+  if (config.emailAuth === "code") return <CodeSignIn config={config} />;
   return (
     <Shell
       title="Create your account"
-      subtitle={subtitle}
+      subtitle="Create your own workspace. To join an existing workspace, ask its owner for an invite."
       foot={<span>Already have an account? <Link to="/login" className="text-link">Log in</Link></span>}
     >
-      <SignInOptions config={config} next={nextPath()} />
-      <SignupForm onDone={() => navigate(nextPath())} />
+      <SignInOptions config={config} next={next} />
+      <SignupForm onDone={() => router.navigate({ href: next })} />
     </Shell>
   );
 }
@@ -266,7 +311,7 @@ const article = (role: Role) => (role === "owner" ? "an owner" : role === "edito
 
 export function Invite({ inviteId }: { inviteId: string }) {
   const config = useConfig();
-  const [invite, setInvite] = useState<{ workspace: string; role: Role } | null>(null);
+  const [invite, setInvite] = useState<{ workspace: string; workspaceId: string; role: Role } | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"signup" | "login">("signup");
@@ -287,7 +332,8 @@ export function Invite({ inviteId }: { inviteId: string }) {
     );
   }
   if (!invite || !me || !config) return <div className="center-page"><Spinner size={24} /></div>;
-  const done = () => navigate("/");
+  const done = () => router.navigate({ to: "/", search: { ws: invite.workspaceId }, replace: true });
+  const next = `/?ws=${encodeURIComponent(invite.workspaceId)}`;
   const title = <>Join {invite.workspace} as {article(invite.role)}</>;
   const subtitle = "You have been invited to collaborate in this workspace on Rowflare.";
   if (me.user) {
@@ -315,14 +361,14 @@ export function Invite({ inviteId }: { inviteId: string }) {
   if (config.emailAuth === "code") {
     return (
       <Shell title={title} subtitle={subtitle}>
-        <SignInOptions config={config} invite={inviteId} />
+        <SignInOptions config={config} invite={inviteId} next={next} />
         <CodeForm invite={inviteId} onDone={done} />
       </Shell>
     );
   }
   return (
     <Shell title={title} subtitle={subtitle}>
-      <SignInOptions config={config} invite={inviteId} />
+      <SignInOptions config={config} invite={inviteId} next={next} />
       <div className="auth-tabs" role="tablist">
         <button type="button" role="tab" className="auth-tab" aria-selected={tab === "signup"} onClick={() => setTab("signup")}>Sign up</button>
         <button type="button" role="tab" className="auth-tab" aria-selected={tab === "login"} onClick={() => setTab("login")}>Log in</button>
@@ -332,8 +378,6 @@ export function Invite({ inviteId }: { inviteId: string }) {
   );
 }
 
-const tokenParam = () => new URLSearchParams(location.search).get("token") ?? "";
-
 export function Forgot() {
   const config = useConfig();
   const [email, setEmail] = useState("");
@@ -342,7 +386,7 @@ export function Forgot() {
   const [error, setError] = useState("");
   const foot = <Link to="/login" className="text-link">Back to log in</Link>;
   useEffect(() => {
-    if (config?.emailAuth === "code") navigate("/login", { replace: true });
+    if (config?.emailAuth === "code") void router.navigate({ to: "/login", replace: true });
   }, [config]);
   if (!config || config.emailAuth === "code") return <div className="center-page"><Spinner size={24} /></div>;
   if (!config.accountMail) {
@@ -382,9 +426,10 @@ export function Forgot() {
 }
 
 export function Reset() {
+  const { token = "" } = useAuthSearch();
   const config = useConfig();
   useEffect(() => {
-    if (config?.emailAuth === "code") navigate("/login", { replace: true });
+    if (config?.emailAuth === "code") void router.navigate({ to: "/login", replace: true });
   }, [config]);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -395,8 +440,8 @@ export function Reset() {
     setBusy(true);
     setError("");
     try {
-      await post("/api/auth/reset", { token: tokenParam(), password });
-      navigate("/", { replace: true });
+      await post("/api/auth/reset", { token, password });
+      void router.navigate({ to: "/", replace: true });
     } catch (err) {
       setError(message(err));
       setBusy(false);
@@ -416,12 +461,13 @@ export function Reset() {
 }
 
 export function Verify() {
+  const { token = "" } = useAuthSearch();
   const [state, setState] = useState<"busy" | "done" | string>("busy");
   useEffect(() => {
-    post("/api/auth/verify", { token: tokenParam() })
+    post("/api/auth/verify", { token })
       .then(() => setState("done"))
       .catch(e => setState(message(e)));
-  }, []);
+  }, [token]);
   if (state === "busy") return <div className="center-page"><Spinner size={24} /></div>;
   return (
     <Shell title={state === "done" ? "Email confirmed" : "Could not confirm"} foot={<Link to="/" className="text-link">Go to Rowflare</Link>}>

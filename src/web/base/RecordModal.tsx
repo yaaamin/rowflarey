@@ -37,6 +37,8 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
 
   return (
     <Modal
+      animateEntrance
+      animateExit
       width={720}
       onClose={onClose}
       title={

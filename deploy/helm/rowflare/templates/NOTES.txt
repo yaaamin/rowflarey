@@ -12,8 +12,9 @@ Reach it from your machine with:
 then open http://127.0.0.1:8787
 {{- end }}
 
-Sign up right away: the first account becomes the owner, and everyone else joins by invite
-{{- if .Values.rowflare.allowSignup }} (ALLOW_SIGNUP is on, so anyone who can reach the instance can sign up){{ end }}.
+For a new instance, supply INSTANCE_SETUP_CODE through a Kubernetes Secret (extraEnvFrom),
+then open /setup to create the first administrator and workspace. New accounts are invite-only
+until an instance admin changes the policy in Settings → Instance.
 {{- if not .Values.rowflare.appUrl }}
 
 Set rowflare.appUrl to the public URL so invite links point to the right address.

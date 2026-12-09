@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Timeline view: bars from a start date and an end date (or a duration) on a scrollable time axis, in lanes.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Cells, Field, Row, View } from "../../shared/types";
@@ -258,10 +259,7 @@ function TimelineBody({ client, view, search, onExpand, start, options }: Props 
   const fieldSelect = (label: string, value: string, list: Field[], onChange: (v: string) => void, none?: string, disabled = false) => (
     <>
       <label className="field-label">{label}</label>
-      <select className="input" disabled={ro || disabled} value={value} onChange={e => onChange(e.target.value)}>
-        {none !== undefined && <option value="">{none}</option>}
-        {list.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-      </select>
+      <Combobox className="input" disabled={ro || disabled} value={value} onValueChange={value => onChange(value)} options={[...(none !== undefined ? [{ value: "", label: String((none) ?? "") }] : []), ...(list.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
     </>
   );
 

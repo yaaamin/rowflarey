@@ -7,8 +7,8 @@ services:
     ports:
       - "8787:8787"
     environment:
-      MODE: selfhost
-      ALLOW_SIGNUP: "false"
+      INSTANCE_SETUP_CODE: ${INSTANCE_SETUP_CODE:-}
+      INSTANCE_ADOPTION_CODE: ${INSTANCE_ADOPTION_CODE:-}
       # Public URL of the instance, used for absolute links such as invites.
       APP_URL: http://localhost:8787
     volumes:

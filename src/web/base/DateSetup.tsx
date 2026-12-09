@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Setup screen for calendar and timeline views that have no usable date field yet.
 import { useState } from "react";
 import type { Field, View } from "../../shared/types";
@@ -32,10 +33,7 @@ export function DateSetup({ client, view, icon, title, text, need }: { client: B
         {options.length ? (
           <>
             <p className="muted">{text}</p>
-            <select className="input" value="" disabled={!client.writable} onChange={e => e.target.value && client.updateViewConfig(view.id, { dateFieldId: e.target.value })}>
-              <option value="">Select a date field...</option>
-              {options.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
+            <Combobox className="input" value="" disabled={!client.writable} onValueChange={value => value && client.updateViewConfig(view.id, { dateFieldId: value })} options={[{ value: "", label: "Select a date field..." }, ...(options.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
           </>
         ) : (
           <>

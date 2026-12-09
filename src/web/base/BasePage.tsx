@@ -1,5 +1,5 @@
 // The base workspace: header, table tabs, view sidebar, toolbar and the active view.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dashboard, View, ViewType } from "../../shared/types";
 import { BaseClient, useBase } from "./client";
 import { ViewToolbar } from "./Toolbar";
@@ -8,7 +8,9 @@ import FieldDialog from "./FieldDialog";
 import RecordModal from "./RecordModal";
 import { ImportAirtable, ImportCsv } from "./Imports";
 import { Avatar, Button, Icon, Logo, Menu, Spinner, type MenuItem } from "../ui";
-import { Link, navigate } from "../router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useWorkspaceUrl } from "./useWorkspaceUrl";
+import { workspaceRoute } from "../router";
 import { patch } from "../api";
 import { toast, toastError } from "../toast";
 import { listAutomations } from "../auto/api";
@@ -26,6 +28,7 @@ const VIEW_ICONS: Record<ViewType, string> = { grid: "grid", kanban: "kanban", f
 const VIEW_LABELS: Record<ViewType, string> = { grid: "Grid", kanban: "Kanban", form: "Form", calendar: "Calendar", timeline: "Timeline", gallery: "Gallery" };
 
 export default function BasePage({ baseId, tableId, viewId, dashboardId, automations, automationId }: { baseId: string; tableId?: string; viewId?: string; dashboardId?: string; automations?: boolean; automationId?: string }) {
+  const navigate = useNavigate();
   const [client, setClient] = useState<BaseClient | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
 
@@ -39,18 +42,21 @@ export default function BasePage({ baseId, tableId, viewId, dashboardId, automat
         setClient(x);
         document.title = `${x.info.base.name} - Rowflare`;
       })
-      .catch(e => setError({ status: e.status, message: e.message }));
+      .catch(e => { if (!cancelled) setError({ status: e.status, message: e.message }); });
     return () => {
       cancelled = true;
       c?.close();
     };
   }, [baseId]);
 
-  if (error) {
-    if (error.status === 401) {
-      navigate(`/login?next=${encodeURIComponent(location.pathname)}`, { replace: true });
-      return null;
+  useEffect(() => {
+    if (error?.status === 401) {
+      void navigate({ to: "/login", search: { next: location.pathname + location.search }, replace: true });
     }
+  }, [error, navigate]);
+
+  if (error) {
+    if (error.status === 401) return null;
     return (
       <div className="center-page">
         <div className="card" style={{ padding: 24, maxWidth: 420, textAlign: "center" }}>
@@ -67,6 +73,8 @@ export default function BasePage({ baseId, tableId, viewId, dashboardId, automat
 
 function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId, automations, automationId }: { client: BaseClient; tableId?: string; viewId?: string; dashboardId?: string; automations?: boolean; automationId?: string }) {
   useBase(client);
+  const navigate = useNavigate();
+  const routeSearch = workspaceRoute.useSearch();
   const schema = client.schema;
   const table = schema.tables.find(t => t.id === tableParam) ?? schema.tables[0];
   const views = table ? client.viewsOf(table.id) : [];
@@ -74,37 +82,53 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
   const dash = dashboardId ? client.dashboard(dashboardId) : undefined;
   const [dashRecord, setDashRecord] = useState<{ tableId: string; id: number } | null>(null);
   const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState<number | null>(() => {
-    const r = Number(new URLSearchParams(location.search).get("record"));
-    return Number.isInteger(r) && r > 0 ? r : null;
-  });
+  const [expanded, setExpanded] = useState<number | null>(routeSearch.record ?? null);
   const [fieldDialog, setFieldDialog] = useState<{ anchor: DOMRect; fieldId?: string; position?: { afterFieldId?: string; beforeFieldId?: string } } | null>(null);
   const [menu, setMenu] = useState<{ anchor: HTMLElement | DOMRect; items: (MenuItem | "sep")[] } | null>(null);
-  const [dialog, setDialog] = useState<"csv" | "airtable" | null>(() => (new URLSearchParams(location.search).get("import") === "airtable" ? "airtable" : null));
+  const [dialog, setDialog] = useState<"csv" | "airtable" | null>(() => routeSearch.import ?? null);
+  useEffect(() => setExpanded(routeSearch.record ?? null), [routeSearch.record, table?.id]);
+  useEffect(() => setDialog(routeSearch.import ?? null), [routeSearch.import]);
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 900);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const viewMainRef = useRef<HTMLElement>(null);
+  const sidebarLayoutStart = useRef<number | null>(null);
+  const sidebarLayoutAnimation = useRef<Animation | null>(null);
+  const toggleSidebar = () => {
+    // Read the current visual position before changing layout, including any
+    // in-flight transform when the user reverses direction quickly.
+    sidebarLayoutStart.current = viewMainRef.current?.getBoundingClientRect().left ?? null;
+    sidebarLayoutAnimation.current?.cancel();
+    setSidebar(s => !s);
+  };
+  useLayoutEffect(() => {
+    const start = sidebarLayoutStart.current;
+    sidebarLayoutStart.current = null;
+    const main = viewMainRef.current;
+    if (start === null || !main || window.matchMedia("(max-width: 900px), (prefers-reduced-motion: reduce)").matches || !main.animate) return;
+    const offset = start - main.getBoundingClientRect().left;
+    // FLIP: the canvas resizes once; only its wrapper's transform animates.
+    const animation = main.animate([
+      { transform: `translateX(${offset}px)` },
+      { transform: "translateX(0)" },
+    ], { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+    sidebarLayoutAnimation.current = animation;
+    return () => animation.cancel();
+  }, [sidebar]);
+  useEffect(() => {
+    if (!sidebar && sidebarRef.current?.contains(document.activeElement)) sidebarToggleRef.current?.focus();
+  }, [sidebar]);
   const [baseName, setBaseName] = useState(client.info.base.name);
 
-  // Keep the URL pointing at the current table and view.
-  useEffect(() => {
-    if (automations) return;
-    if (dashboardId) {
-      if (!dash) navigate(`/base/${client.baseId}`, { replace: true });
-      return;
-    }
-    if (!table || !view) return;
-    const want = `/base/${client.baseId}/${table.id}/${view.id}`;
-    if (location.pathname !== want) navigate(want, { replace: true });
-  }, [client.baseId, table, view, dashboardId, dash, automations]);
+  useWorkspaceUrl({
+    baseId: client.baseId, tableParam, viewParam, tableId: table?.id, viewId: view?.id,
+    dashboardId, dashboardExists: !!dash, automations,
+  });
 
   useEffect(() => setSearch(""), [view?.id]);
   // Only the view on screen is queried again when its table changes.
   const onScreen = !automations && !dashboardId ? view?.id : undefined;
   useEffect(() => (onScreen ? client.showView(onScreen) : undefined), [client, onScreen]);
-  const shownTable = useRef(table?.id);
-  useEffect(() => {
-    if (shownTable.current !== table?.id) setExpanded(null);
-    shownTable.current = table?.id;
-  }, [table?.id]);
 
   const [autoAlert, setAutoAlert] = useState(false);
   useEffect(() => {
@@ -145,14 +169,16 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
     [],
   );
 
-  const go = useCallback((tId: string, vId?: string) => navigate(`/base/${client.baseId}/${tId}${vId ? "/" + vId : ""}`), [client.baseId]);
+  const go = useCallback((tableId: string, viewId?: string) => viewId
+    ? navigate({ to: "/base/$baseId/$tableId/$viewId", params: { baseId: client.baseId, tableId, viewId } })
+    : navigate({ to: "/base/$baseId/$tableId", params: { baseId: client.baseId, tableId } }), [client.baseId, navigate]);
 
-  const goDash = (id: string) => navigate(`/base/${client.baseId}/dash/${id}`);
+  const goDash = (dashId: string) => navigate({ to: "/base/$baseId/dash/$dashId", params: { baseId: client.baseId, dashId } });
 
   const addDashboard = () =>
     client
       .schemaOp({ op: "createDashboard", name: "Dashboard" })
-      .then(r => r.id && goDash(r.id))
+      .then(r => { if (r.id) return goDash(r.id); })
       .catch(toastError);
 
   const dashMenu = (anchor: HTMLElement, d: Dashboard) =>
@@ -218,7 +244,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
             if (name?.trim()) client.schemaOp({ op: "updateTable", tableId: t.id, name }).catch(toastError);
           },
         },
-        { label: "Export CSV", icon: "download", onClick: () => (location.href = `/api/bases/${client.baseId}/export.csv?tableId=${t.id}&name=${encodeURIComponent(t.name)}`) },
+        { label: "Export CSV", icon: "download", onClick: () => (window.location.href = `/api/bases/${client.baseId}/export.csv?tableId=${t.id}&name=${encodeURIComponent(t.name)}`) },
         "sep",
         {
           label: "Delete table",
@@ -251,7 +277,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           label: "Duplicate view",
           icon: "copy",
           disabled: !client.writable,
-          onClick: () => client.schemaOp({ op: "createView", tableId: v.tableId, view: { name: v.name + " copy", type: v.type, config: v.config } }).then(r => r.id && go(v.tableId, r.id)).catch(toastError),
+          onClick: () => client.schemaOp({ op: "createView", tableId: v.tableId, view: { name: v.name + " copy", type: v.type, config: v.config } }).then(r => { if (r.id) return go(v.tableId, r.id); }).catch(toastError),
         },
         "sep",
         {
@@ -301,16 +327,16 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         <button className="icon-btn" onClick={() => client.undo()} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
         <button className="icon-btn" onClick={() => client.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
         {client.info.role !== "viewer" && (
-          <Link to={`/base/${client.baseId}/automations`} className={"btn btn-sm auto-link" + (automations ? " active" : "")}>
+          <Link to="/base/$baseId/automations" params={{ baseId: client.baseId }} className={"btn btn-sm auto-link" + (automations ? " active" : "")}>
             <Icon name="bolt" size={14} /> Automations
             {autoAlert && <span className="alert-dot" title="An automation was switched off after repeated failures" />}
           </Link>
         )}
-        <Link to={`/settings/members?ws=${client.info.base.workspace_id}`} className="btn btn-sm">Share</Link>
+        <Link to="/settings/$tab" params={{ tab: "members" }} search={{ ws: client.info.base.workspace_id }} className="btn btn-sm">Share</Link>
       </header>
 
       <nav className="table-tabs" aria-label="Tables">
-        {!dash && !automations && <button className="icon-btn sidebar-toggle" onClick={() => setSidebar(s => !s)} aria-label="Toggle views"><Icon name="menu" /></button>}
+        {!dash && !automations && <button ref={sidebarToggleRef} className="icon-btn sidebar-toggle" onClick={toggleSidebar} aria-label="Toggle views" aria-expanded={sidebar} aria-controls={table ? "view-sidebar" : undefined}><Icon name="menu" /></button>}
         {schema.tables.map(t => (
           <div key={t.id} className={"table-tab" + (!dash && !automations && t.id === table?.id ? " active" : "")}>
             <button onClick={() => go(t.id)} onContextMenu={e => { e.preventDefault(); tableMenu(e.currentTarget, t.id); }}>{t.name}</button>
@@ -364,10 +390,12 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           </main>
         </div>
       ) : (
-        <div className="base-body">
-          {sidebar && table && <div className="view-sidebar-backdrop" onClick={() => setSidebar(false)} aria-hidden="true" />}
-          {sidebar && table && (
-            <aside className="view-sidebar">
+        <div className="base-body" data-sidebar-open={sidebar}>
+          {table && <div className="view-sidebar-backdrop" data-open={sidebar} onClick={() => setSidebar(false)} aria-hidden="true" />}
+          {table && (
+            <>
+            <div className="view-sidebar-slot" data-open={sidebar} aria-hidden="true" />
+            <aside ref={sidebarRef} id="view-sidebar" className="view-sidebar" aria-label="Views" aria-hidden={!sidebar} {...(!sidebar ? { inert: "" } : {})}>
               <div className="sidebar-title">Views</div>
               {views.map(v => (
                 <div key={v.id} className={"view-item" + (v.id === view?.id ? " active" : "")}>
@@ -388,9 +416,10 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
                 </>
               )}
             </aside>
+            </>
           )}
 
-          <main className="view-main">
+          <main ref={viewMainRef} className="view-main">
             {view && table ? (
               <>
                 {view.type !== "form" && <ViewToolbar
@@ -439,7 +468,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
       )}
       {menu && <Menu anchor={menu.anchor} items={menu.items} onClose={() => setMenu(null)} />}
       {dialog === "csv" && <ImportCsv client={client} onClose={() => setDialog(null)} />}
-      {dialog === "airtable" && <ImportAirtable client={client} onClose={() => { setDialog(null); if (location.search) navigate(location.pathname, { replace: true }); }} />}
+      {dialog === "airtable" && <ImportAirtable client={client} onClose={() => { setDialog(null); void navigate({ to: ".", search: prev => ({ ...prev, import: undefined }), replace: true }); }} />}
       <ToastOnJobs client={client} />
     </div>
   );

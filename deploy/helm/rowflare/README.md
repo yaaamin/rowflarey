@@ -16,7 +16,15 @@ helm install rowflare rowflare/rowflare \
   --set ingress.hosts[0].paths[0].pathType=Prefix
 ```
 
-Open the URL and sign up right away: the first account becomes the owner, and everyone else joins by invite.
+For a fresh instance, provision a Kubernetes Secret in the same namespace with an `INSTANCE_SETUP_CODE` key (use a private value from `openssl rand -hex 32`). Reference it using a values file:
+
+```yaml
+extraEnvFrom:
+  - secretRef:
+      name: rowflare-setup
+```
+
+Apply that values file on install or upgrade. Once the pod has the secret, open `/setup` over HTTPS or via a local port forward, enter the code, and create the admin account and first workspace. Remove the secret reference and delete the setup Secret after claiming. Manage registration under **Settings → Instance → Access**.
 
 ## How it runs
 
@@ -33,8 +41,7 @@ Open the URL and sign up right away: the first account becomes the owner, and ev
 | `image.tag` | chart `appVersion` | Image tag |
 | `image.digest` | digest of 0.1.0 | Pins the image; set to `""` to use the tag only |
 | `rowflare.appUrl` | `""` | Public URL, used for absolute links such as invites |
-| `rowflare.mode` | `selfhost` | `selfhost`: first account is the owner, others join by invite |
-| `rowflare.allowSignup` | `false` | Let anyone who can reach the instance sign up |
+| `rowflare.mode` | `selfhost` | `cloud` retains a legacy system-email quota; registration is configured in the app |
 | `rowflare.secretKey` | `""` (generated) | Key that encrypts saved credentials |
 | `rowflare.existingSecret` | `""` | Use this Secret for `SECRET_KEY` instead |
 | `extraEnv`, `extraEnvFrom` | `[]` | Other settings, for example `MAIL_PROVIDER` and `SMTP_*` |
@@ -54,4 +61,4 @@ Everything is on the `/data` volume. Snapshot the PVC with your storage provider
 
 ## Upgrading
 
-Change `image.tag` and `image.digest` (or upgrade to a newer chart) and run `helm upgrade`. The pod is recreated; the volume and the generated secret key are kept.
+Change `image.tag` and `image.digest` (or upgrade to a newer chart) and run `helm upgrade`. The pod is recreated; the volume and the generated secret key are kept. If your current installation has a legacy `rowflare.allowSignup` override, retain it for the first upgraded startup so the database can import it. To adopt an instance admin or recover access, supply a fresh `INSTANCE_ADOPTION_CODE` using a Secret in `extraEnvFrom` and follow the [operator adoption steps](../../../docs/self-hosting.md#adopt-or-recover-instance-admin-access).

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { del, get, getConfig, patch, post, type AppConfig, type Me, type WorkspaceInfo } from "../api";
-import { Link, navigate } from "../router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Avatar, Button, confirmDialog, Empty, Icon, Logo, Menu, Modal, Spinner, type MenuItem } from "../ui";
 import { toastError } from "../toast";
 import { fmtUsage, limitOf, setLimitContext, upgradeTarget } from "../limits";
@@ -39,28 +39,27 @@ const initials = (name: string) =>
     .map(s => s[0]!.toUpperCase())
     .join("") || "?";
 
-export default function Home() {
+export default function Home({ workspaceId }: { workspaceId?: string }) {
+  const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [wsId, setWsId] = useState<string | null>(null);
   const [bases, setBases] = useState<BaseRow[] | null>(null);
   const [wsMenu, setWsMenu] = useState<HTMLElement | null>(null);
   const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
-  const [modal, setModal] = useState<null | "newBase" | "newWorkspace" | { rename: BaseRow }>(null);
+  const [modal, setModal] = useState<null | "newWorkspace" | { newBase: string } | { rename: BaseRow }>(null);
 
   const loadMe = useCallback(async (select?: string) => {
     const m = await get<Me>("/api/auth/me");
-    if (!m.user) return navigate("/login", { replace: true });
+    if (!m.user) return navigate({ to: "/login", replace: true });
     setMe(m);
     const pick = [select, readStored()].find(id => id && m.workspaces.some(w => w.id === id)) ?? m.workspaces[0]?.id ?? null;
     setWsId(pick);
     if (pick) store(pick);
-  }, []);
+  }, [navigate]);
 
-  useEffect(() => {
-    loadMe().catch(toastError);
-    getConfig().then(setConfig).catch(toastError);
-  }, [loadMe]);
+  useEffect(() => { loadMe(workspaceId).catch(toastError); }, [loadMe, workspaceId]);
+  useEffect(() => { getConfig().then(setConfig).catch(toastError); }, []);
 
   useEffect(() => {
     if (!wsId) return;
@@ -87,6 +86,7 @@ export default function Home() {
   const selectWs = (id: string) => {
     setWsId(id);
     store(id);
+    if (workspaceId) void navigate({ to: "/", search: { ws: id }, replace: true });
   };
 
   const logout = async () => {
@@ -95,7 +95,7 @@ export default function Home() {
     } catch {
       // Ignore; the session cookie is cleared server side when possible.
     }
-    navigate("/login");
+    navigate({ to: "/login" });
   };
 
   const removeBase = async (b: BaseRow) => {
@@ -135,7 +135,7 @@ export default function Home() {
           anchor={userMenu}
           onClose={() => setUserMenu(null)}
           items={[
-            { label: "Settings", icon: "settings", onClick: () => navigate("/settings/account") },
+            { label: "Settings", icon: "settings", onClick: () => navigate({ to: "/settings/$tab", params: { tab: "account" } }) },
             "sep",
             { label: "Log out", icon: "logout", onClick: logout },
           ]}
@@ -157,7 +157,7 @@ export default function Home() {
               <span className="role-chip">{ws.role}</span>
               <span className="grow" />
               {canEdit && (
-                <Button variant="primary" icon="plus" onClick={() => setModal("newBase")}>New base</Button>
+                <Button variant="primary" icon="plus" onClick={() => setModal({ newBase: "blank" })}>New base</Button>
               )}
             </div>
             {bases === null ? (
@@ -166,7 +166,11 @@ export default function Home() {
               <div className="card">
                 <Empty title="No bases yet">
                   <p className="muted">A base holds related tables, like a project tracker or a CRM.</p>
-                  {canEdit && <Button variant="primary" icon="plus" onClick={() => setModal("newBase")}>Create your first base</Button>}
+                  {canEdit && config && <div className="row" style={{ flexWrap: "wrap", justifyContent: "center" }}>
+                    {config.templates[0] && <Button variant="primary" icon="grid" onClick={() => setModal({ newBase: config.templates[0]!.slug })}>Use a template</Button>}
+                    <Button icon="import" onClick={() => setModal({ newBase: "airtable" })}>Import from Airtable</Button>
+                    <Button icon="plus" onClick={() => setModal({ newBase: "blank" })}>Create a blank base</Button>
+                  </div>}
                 </Empty>
               </div>
             ) : (
@@ -175,7 +179,7 @@ export default function Home() {
                   <BaseCard key={b.id} base={b} canEdit={canEdit} isOwner={ws.role === "owner"} onRename={() => setModal({ rename: b })} onDelete={() => removeBase(b)} />
                 ))}
                 {canEdit && (
-                  <button className="new-base-card" onClick={() => setModal("newBase")}>
+                  <button className="new-base-card" onClick={() => setModal({ newBase: "blank" })}>
                     <Icon name="plus" /> New base
                   </button>
                 )}
@@ -185,7 +189,7 @@ export default function Home() {
         )}
       </main>
 
-      {modal === "newBase" && ws && config && <NewBaseModal ws={ws} config={config} onClose={() => setModal(null)} />}
+      {modal && typeof modal === "object" && "newBase" in modal && ws && config && <NewBaseModal ws={ws} config={config} initialChoice={modal.newBase} onClose={() => setModal(null)} />}
       {modal === "newWorkspace" && (
         <NameModal
           title="New workspace"
@@ -196,10 +200,11 @@ export default function Home() {
           onSubmit={async name => {
             const r = await post<{ id: string }>("/api/workspaces", { name });
             await loadMe(r.id);
+            if (workspaceId) await navigate({ to: "/", search: { ws: r.id }, replace: true });
           }}
         />
       )}
-      {modal && typeof modal === "object" && (
+      {modal && typeof modal === "object" && "rename" in modal && (
         <NameModal
           title="Rename base"
           label="Base name"
@@ -217,13 +222,14 @@ export default function Home() {
 }
 
 function BaseCard({ base, canEdit, isOwner, onRename, onDelete }: { base: BaseRow; canEdit: boolean; isOwner: boolean; onRename: () => void; onDelete: () => void }) {
+  const navigate = useNavigate();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const items: MenuItem[] = [];
   if (canEdit) items.push({ label: "Rename", icon: "edit", onClick: onRename });
   if (isOwner) items.push({ label: "Delete base", icon: "trash", danger: true, onClick: onDelete });
   return (
     <div className="base-card">
-      <button className="base-card-main" onClick={() => navigate(`/base/${base.id}`)}>
+      <button className="base-card-main" onClick={() => navigate({ to: "/base/$baseId", params: { baseId: base.id } })}>
         <span className="base-tile" style={{ background: base.color || "var(--accent-bg)" }} aria-hidden="true">{initials(base.name)}</span>
         <span className="grow">
           <span className="base-name">{base.name}</span>
@@ -276,8 +282,9 @@ function NameModal({ title, label, initial, submitText, onClose, onSubmit }: { t
   );
 }
 
-function NewBaseModal({ ws, config, onClose }: { ws: WorkspaceInfo; config: AppConfig; onClose: () => void }) {
-  const [choice, setChoice] = useState("blank");
+function NewBaseModal({ ws, config, initialChoice, onClose }: { ws: WorkspaceInfo; config: AppConfig; initialChoice: string; onClose: () => void }) {
+  const navigate = useNavigate();
+  const [choice, setChoice] = useState(initialChoice);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -290,7 +297,7 @@ function NewBaseModal({ ws, config, onClose }: { ws: WorkspaceInfo; config: AppC
     try {
       const body = choice === "airtable" ? { name: name.trim() || "Airtable import" } : { name: name.trim() || placeholder, template: template?.slug };
       const r = await post<{ id: string }>(`/api/workspaces/${ws.id}/bases`, body);
-      navigate(`/base/${r.id}${choice === "airtable" ? "?import=airtable" : ""}`);
+      navigate({ to: "/base/$baseId", params: { baseId: r.id }, search: { import: choice === "airtable" ? "airtable" : undefined } });
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -411,7 +418,7 @@ function UsageNotice({ ws, billing }: { ws: WorkspaceInfo; billing: boolean }) {
         {near.map(u => `${u.label}: ${fmtUsage(u.key, u.used)} of ${fmtUsage(u.key, u.limit!)}`).join(" · ")}. {full ? "A plan limit is reached; adding more is blocked, existing data stays." : "This workspace is close to its plan's limits."}
         {ws.role !== "owner" && " Ask a workspace owner to upgrade."}
       </span>
-      {ws.role === "owner" && billing && <Link to={`/settings/billing?ws=${ws.id}`} className="btn btn-sm btn-primary">See plans</Link>}
+      {ws.role === "owner" && billing && <Link to="/settings/$tab" params={{ tab: "billing" }} search={{ ws: ws.id }} className="btn btn-sm btn-primary">See plans</Link>}
     </div>
   );
 }

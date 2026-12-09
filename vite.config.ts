@@ -21,5 +21,7 @@ export default defineConfig({
       onwarn: (w, warn) => w.code !== "INVALID_ANNOTATION" && warn(w),
     },
   },
-  server: { proxy: { "/api": { target: "http://localhost:8787", ws: true } } },
+  // Vite matches against the request URL including its query string.
+  // Proxy backend routes (including Scalar deep links), not modules such as /api.ts.
+  server: { host: "127.0.0.1", port: 5173, strictPort: true, proxy: { "^(?:/api(?:/|\\?|$)|/scalar(?:\\?|$)|/openapi\\.json(?:\\?|$))": { target: "http://127.0.0.1:8787", ws: true } } },
 });

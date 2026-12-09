@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Filter conditions editor shared by the view toolbar and the dashboard widget editor.
 import type { Condition, Field, FilterOp, FilterSpec } from "../../shared/types";
 import { Button, Icon } from "../ui";
@@ -61,21 +62,14 @@ export function FilterEditor({ fields, spec, onChange, emptyText }: { fields: Fi
             <div key={i} className="filter-row">
               <span className="filter-conj">
                 {i === 0 ? "Where" : i === 1 ? (
-                  <select className="input" value={spec.conjunction} onChange={e => onChange({ ...spec, conjunction: e.target.value as "and" | "or" })}>
-                    <option value="and">and</option>
-                    <option value="or">or</option>
-                  </select>
+                  <Combobox className="input" value={spec.conjunction} onValueChange={value => onChange({ ...spec, conjunction: value as "and" | "or" })} options={[{ value: "and", label: "and" }, { value: "or", label: "or" }]} />
                 ) : spec.conjunction}
               </span>
-              <select className="input" value={c.fieldId} onChange={e => {
-                const nf = fields.find(x => x.id === e.target.value)!;
+              <Combobox className="input" value={c.fieldId} onValueChange={value => {
+                const nf = fields.find(x => x.id === value)!;
                 setCond(i, { fieldId: nf.id, op: OPS[kindOf(nf)][0][0], value: kindOf(nf) === "bool" ? true : undefined });
-              }}>
-                {fields.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
-              <select className="input" value={c.op} onChange={e => setCond(i, { op: e.target.value as FilterOp })}>
-                {OPS[kind].map(([op, label]) => <option key={op} value={op}>{label}</option>)}
-              </select>
+              }} options={[...(fields.map(x => ({ value: x.id, label: String((x.name) ?? "") })) ?? [])]} />
+              <Combobox className="input" value={c.op} onValueChange={value => setCond(i, { op: value as FilterOp })} options={[...(OPS[kind].map(([op, label]) => ({ value: op, label: String((label) ?? "") })) ?? [])]} />
               <div className="filter-value">{f && <FilterValue field={f} kind={kind} cond={c} onChange={(v, delay) => setCond(i, { value: v }, delay)} />}</div>
               <button className="icon-btn" onClick={() => onChange({ ...spec, conditions: spec.conditions.filter((_, j) => j !== i) })} aria-label="Remove filter"><Icon name="x" size={14} /></button>
             </div>
@@ -96,19 +90,13 @@ function FilterValue({ field, kind, cond, onChange }: { field: Field; kind: Kind
   if (cond.op === "empty" || cond.op === "notempty") return null;
   if (kind === "bool")
     return (
-      <select className="input" value={cond.value ? "1" : "0"} onChange={e => onChange(e.target.value === "1")}>
-        <option value="1">checked</option>
-        <option value="0">not checked</option>
-      </select>
+      <Combobox className="input" value={cond.value ? "1" : "0"} onValueChange={value => onChange(value === "1")} options={[{ value: "1", label: "checked" }, { value: "0", label: "not checked" }]} />
     );
   if ((kind === "select" || kind === "multi") && field.options.choices) {
     const multi = cond.op === "anyOf" || cond.op === "noneOf" || cond.op === "allOf";
     if (!multi)
       return (
-        <select className="input" value={String(cond.value ?? "")} onChange={e => onChange(e.target.value)}>
-          <option value="">Choose</option>
-          {field.options.choices.map(ch => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
-        </select>
+        <Combobox className="input" value={String(cond.value ?? "")} onValueChange={value => onChange(value)} options={[{ value: "", label: "Choose" }, ...(field.options.choices.map(ch => ({ value: ch.id, label: String((ch.name) ?? "") })) ?? [])]} />
       );
     const selected = new Set(Array.isArray(cond.value) ? (cond.value as string[]) : cond.value ? [String(cond.value)] : []);
     return (

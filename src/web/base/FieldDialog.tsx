@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Create or edit a field: name, type and the options each type needs.
 import { useMemo, useState } from "react";
 import type { Choice, Field, FieldOptions, FieldType } from "../../shared/types";
@@ -118,25 +119,21 @@ export default function FieldDialog({ client, tableId, field, anchor, viewId, po
     <Popover anchor={anchor} onClose={onClose} width={aiOn ? 440 : type === "pathLookup" ? 520 : 380} className="field-dialog">
       <div className="stack">
         <input className="input" placeholder="Field name" value={name} autoFocus onChange={e => setName(e.target.value)} onKeyDown={e => e.key === "Enter" && type !== "formula" && save()} />
-        <select
+        <Combobox
           className="input"
           value={aiOn ? "ai" : type}
-          onChange={e => {
-            if (e.target.value === "ai") {
+          onValueChange={value => {
+            if (value === "ai") {
               setAiOn(true);
               if (!isAiOutputType(type)) setType("longText");
               return;
             }
             setAiOn(false);
-            setType(e.target.value as FieldType);
+            setType(value as FieldType);
           }}
-          aria-label="Field type"
-        >
-          <option value="ai">AI</option>
-          {FIELD_TYPES.filter(t => !disallowed.includes(t.type)).map(t => (
-            <option key={t.type} value={t.type}>{t.label}</option>
-          ))}
-        </select>
+          aria-label="Field type" options={[{ value: "ai", label: "AI" }, ...(FIELD_TYPES.filter(t => !disallowed.includes(t.type)).map(t => (
+            { value: t.type, label: String((t.label) ?? "") }
+          )) ?? [])]} />
         {aiOn && <AiFieldOptions client={client} tableId={tableId} field={field} type={type} setType={setType} opts={opts} set={set} viewId={viewId} />}
         <TypeOptions client={client} tableId={tableId} type={type} opts={opts} set={set} field={field} linkFields={linkFields} targetFields={targetFields} formulaError={formulaError} />
         {MATCH_TYPES.has(type) && !aiOn && <MatchOptions client={client} tableId={tableId} field={field} opts={opts} set={set} />}
@@ -181,10 +178,7 @@ function TypeOptions({ client, tableId, type, opts, set, field, linkFields, targ
               <button key={c} type="button" role="radio" aria-checked={opts.color === c} aria-label={c} onClick={() => set({ color: c })} style={{ width: 22, height: 22, borderRadius: 6, background: c, border: opts.color === c ? "2px solid var(--accent)" : "1px solid var(--line-2)", cursor: "pointer" }} />
             ))}
           </div>
-          <select className="input" value={opts.automationId ?? ""} onChange={e => set({ automationId: e.target.value || undefined })} aria-label="Automation">
-            <option value="">Choose an automation</option>
-            {choices.map(b => <option key={b.id} value={b.id}>{b.name}{b.enabled ? "" : " (off)"}</option>)}
-          </select>
+          <Combobox className="input" value={opts.automationId ?? ""} onValueChange={value => set({ automationId: value || undefined })} aria-label="Automation" options={[{ value: "", label: "Choose an automation" }, ...(choices.map(b => ({ value: b.id, label: [(b.name), (b.enabled ? "" : " (off)")].join("") })) ?? [])]} />
           {!choices.length && <p className="muted small">Create an automation with the trigger "When a button is clicked" for this table first.</p>}
         </>
       );
@@ -192,15 +186,8 @@ function TypeOptions({ client, tableId, type, opts, set, field, linkFields, targ
     case "number":
       return (
         <div className="row">
-          <select className="input" value={opts.format ?? "number"} onChange={e => set({ format: e.target.value as FieldOptions["format"] })} aria-label="Format">
-            <option value="number">Number</option>
-            <option value="currency">Currency</option>
-            <option value="percent">Percent</option>
-          </select>
-          <select className="input" value={opts.precision ?? ""} onChange={e => set({ precision: e.target.value === "" ? undefined : Number(e.target.value) })} aria-label="Precision">
-            <option value="">Any decimals</option>
-            {[0, 1, 2, 3, 4].map(p => <option key={p} value={p}>{p === 0 ? "Integer" : `${p} decimal${p > 1 ? "s" : ""}`}</option>)}
-          </select>
+          <Combobox className="input" value={opts.format ?? "number"} onValueChange={value => set({ format: value as FieldOptions["format"] })} aria-label="Format" options={[{ value: "number", label: "Number" }, { value: "currency", label: "Currency" }, { value: "percent", label: "Percent" }]} />
+          <Combobox className="input" value={opts.precision ?? ""} onValueChange={value => set({ precision: value === "" ? undefined : Number(value) })} aria-label="Precision" options={[{ value: "", label: "Any decimals" }, ...([0, 1, 2, 3, 4].map(p => ({ value: p, label: p === 0 ? "Integer" : `${p} decimal${p > 1 ? "s" : ""}` })) ?? [])]} />
           {opts.format === "currency" && <input className="input" style={{ width: 70 }} value={opts.symbol ?? "$"} onChange={e => set({ symbol: e.target.value })} aria-label="Currency symbol" />}
         </div>
       );
@@ -223,10 +210,7 @@ function TypeOptions({ client, tableId, type, opts, set, field, linkFields, targ
       return (
         <div>
           <label className="field-label">Link to table</label>
-          <select className="input" value={opts.linkedTableId ?? ""} onChange={e => set({ linkedTableId: e.target.value })} disabled={field?.type === "link"}>
-            <option value="">Choose a table</option>
-            {client.schema.tables.map(t => <option key={t.id} value={t.id}>{t.name}{t.id === tableId ? " (this table)" : ""}</option>)}
-          </select>
+          <Combobox className="input" value={opts.linkedTableId ?? ""} onValueChange={value => set({ linkedTableId: value })} disabled={field?.type === "link"} options={[{ value: "", label: "Choose a table" }, ...(client.schema.tables.map(t => ({ value: t.id, label: [(t.name), (t.id === tableId ? " (this table)" : "")].join("") })) ?? [])]} />
           <p className="muted small">A matching link field is added to the other table automatically.</p>
           {opts.linkedTableId && <LinkDependency client={client} tableId={tableId} opts={opts} set={set} />}
         </div>
@@ -240,26 +224,18 @@ function TypeOptions({ client, tableId, type, opts, set, field, linkFields, targ
         <div className="stack">
           <div>
             <label className="field-label">Through link field</label>
-            <select className="input" value={opts.linkFieldId ?? ""} onChange={e => set({ linkFieldId: e.target.value, targetFieldId: undefined })}>
-              <option value="">Choose</option>
-              {linkFields.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
+            <Combobox className="input" value={opts.linkFieldId ?? ""} onValueChange={value => set({ linkFieldId: value, targetFieldId: undefined })} options={[{ value: "", label: "Choose" }, ...(linkFields.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
           </div>
           {opts.linkFieldId && (
             <div>
               <label className="field-label">{type === "lookup" ? "Field to look up" : "Field to summarize"}</label>
-              <select className="input" value={opts.targetFieldId ?? ""} onChange={e => set({ targetFieldId: e.target.value })}>
-                <option value="">Choose</option>
-                {targetFields.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-              </select>
+              <Combobox className="input" value={opts.targetFieldId ?? ""} onValueChange={value => set({ targetFieldId: value })} options={[{ value: "", label: "Choose" }, ...(targetFields.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
             </div>
           )}
           {type === "rollup" && (
             <div>
               <label className="field-label">Aggregation</label>
-              <select className="input" value={opts.fn ?? "sum"} onChange={e => set({ fn: e.target.value as RollupFn })}>
-                {ROLLUP_FNS.map(r => <option key={r.fn} value={r.fn}>{r.label} ({r.formula})</option>)}
-              </select>
+              <Combobox className="input" value={opts.fn ?? "sum"} onValueChange={value => set({ fn: value as RollupFn })} options={[...(ROLLUP_FNS.map(r => ({ value: r.fn, label: [(r.label), "(", (r.formula), ")"].join("") })) ?? [])]} />
             </div>
           )}
           {type === "rollup" && <NumberFormat opts={opts} set={set} />}
@@ -281,16 +257,8 @@ function TypeOptions({ client, tableId, type, opts, set, field, linkFields, targ
 function NumberFormat({ opts, set }: { opts: FieldOptions; set: (p: Partial<FieldOptions>) => void }) {
   return (
     <div className="row">
-      <select className="input" value={opts.format ?? ""} onChange={e => set({ format: (e.target.value || undefined) as FieldOptions["format"] })} aria-label="Number format">
-        <option value="">Default format</option>
-        <option value="number">Number</option>
-        <option value="currency">Currency</option>
-        <option value="percent">Percent</option>
-      </select>
-      <select className="input" value={opts.precision ?? ""} onChange={e => set({ precision: e.target.value === "" ? undefined : Number(e.target.value) })} aria-label="Precision">
-        <option value="">Any decimals</option>
-        {[0, 1, 2, 3].map(p => <option key={p} value={p}>{p} decimals</option>)}
-      </select>
+      <Combobox className="input" value={opts.format ?? ""} onValueChange={value => set({ format: (value || undefined) as FieldOptions["format"] })} aria-label="Number format" options={[{ value: "", label: "Default format" }, { value: "number", label: "Number" }, { value: "currency", label: "Currency" }, { value: "percent", label: "Percent" }]} />
+      <Combobox className="input" value={opts.precision ?? ""} onValueChange={value => set({ precision: value === "" ? undefined : Number(value) })} aria-label="Precision" options={[{ value: "", label: "Any decimals" }, ...([0, 1, 2, 3].map(p => ({ value: p, label: [(p), "decimals"].join("") })) ?? [])]} />
     </div>
   );
 }
@@ -312,10 +280,7 @@ function FormulaInput({ value, onChange, fields }: { value: string; onChange: (v
       <textarea ref={setEl} className="input textarea mono" rows={3} value={value} onChange={e => onChange(e.target.value)} placeholder='IF({Status} = "Done", {Hours} * 2, 0)' spellCheck={false} />
       <div className="row">
         <Button small onClick={e => setAnchor(e.currentTarget)} icon="plus">Field</Button>
-        <select className="input" style={{ height: 28 }} value="" onChange={e => e.target.value && insert(e.target.value + "(")} aria-label="Insert function">
-          <option value="">Insert function</option>
-          {[...FUNCTION_NAMES].sort().map(n => <option key={n} value={n}>{n}</option>)}
-        </select>
+        <Combobox className="input" style={{ height: 28 }} value="" onValueChange={value => value && insert(value + "(")} aria-label="Insert function" options={[{ value: "", label: "Insert function" }, ...([...FUNCTION_NAMES].sort().map(n => ({ value: n, label: String((n) ?? "") })) ?? [])]} />
       </div>
       {anchor && (
         <Popover anchor={anchor} onClose={() => setAnchor(null)} width={240} className="menu">
@@ -349,9 +314,7 @@ function ChoicesEditor({ choices, onChange }: { choices: Choice[]; onChange: (c:
       {choices.map((c, i) => (
         <div key={c.id} className="choice-row">
           <label className="choice-color" style={{ background: c.color }} title="Color">
-            <select value={c.color} onChange={e => onChange(choices.map(x => (x.id === c.id ? { ...x, color: e.target.value } : x)))} aria-label="Color">
-              {COLORS.map(col => <option key={col} value={col}>{col}</option>)}
-            </select>
+            <Combobox value={c.color} onValueChange={value => onChange(choices.map(x => (x.id === c.id ? { ...x, color: value } : x)))} aria-label="Color" options={[...(COLORS.map(col => ({ value: col, label: String((col) ?? "") })) ?? [])]} />
           </label>
           <input className="input" value={c.name} onChange={e => onChange(choices.map(x => (x.id === c.id ? { ...x, name: e.target.value } : x)))} />
           <button className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up"><Icon name="chevron" size={14} className="flip" /></button>

@@ -40,7 +40,7 @@ export const patch = <T = any>(path: string, body?: unknown) => api<T>("PATCH", 
 export const del = <T = any>(path: string) => api<T>("DELETE", path);
 
 export interface Me {
-  user: { id: string; email: string; name: string; emailVerified?: boolean } | null;
+  user: { id: string; email: string; name: string; emailVerified?: boolean; instanceAdmin?: boolean } | null;
   workspaces: WorkspaceInfo[];
 }
 
@@ -52,6 +52,8 @@ export interface WorkspaceInfo {
 
 export interface AppConfig {
   mode: "selfhost" | "cloud";
+  setupRequired: boolean;
+  setupConfigured: boolean;
   signupOpen: boolean;
   /** A hosting extension provides a Billing tab. */
   billing: boolean;
@@ -73,10 +75,8 @@ export interface BaseInfo {
   me: { id: string; email: string; name: string };
 }
 
-let configPromise: Promise<AppConfig> | null = null;
 export function getConfig(): Promise<AppConfig> {
-  if (!configPromise) configPromise = get<AppConfig>("/api/config");
-  return configPromise;
+  return api<AppConfig>("GET", "/api/config", undefined, { cache: "no-store" });
 }
 
 export function fileUrl(key: string): string {

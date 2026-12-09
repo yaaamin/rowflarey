@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Side panel that edits one widget with a live preview; Save sends only what changed.
 import { useEffect, useState, type ReactNode } from "react";
 import type { AggFn, DateBucket, Field, Widget, WidgetType } from "../../shared/types";
@@ -48,17 +49,11 @@ export function WidgetEditor({ client, dashboardId, widget, range, preset, onClo
     client.schemaOp({ op: "updateWidget", dashboardId, widgetId: widget.id, patch }).then(onClose).catch(toastError);
   };
   const fieldSelect = (value: string | undefined, onChange: (v: string | undefined) => void, options: Field[], empty?: string) => (
-    <select className="input" value={value ?? ""} onChange={e => onChange(e.target.value || undefined)}>
-      {empty !== undefined && <option value="">{empty}</option>}
-      {!value && empty === undefined && <option value="">Choose a field</option>}
-      {options.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-    </select>
+    <Combobox className="input" value={value ?? ""} onValueChange={value => onChange(value || undefined)} options={[...(empty !== undefined ? [{ value: "", label: String((empty) ?? "") }] : []), ...(!value && empty === undefined ? [{ value: "", label: "Choose a field" }] : []), ...(options.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
   );
   const bucketSelect = (fieldId: string | undefined, value: DateBucket | undefined, onChange: (b: DateBucket) => void) =>
     isDate(fieldId) && (
-      <select className="input" value={value ?? "month"} onChange={e => onChange(e.target.value as DateBucket)} aria-label="Date bucket">
-        {BUCKETS.map(b => <option key={b} value={b}>{`By ${b}`}</option>)}
-      </select>
+      <Combobox className="input" value={value ?? "month"} onValueChange={value => onChange(value as DateBucket)} aria-label="Date bucket" options={[...(BUCKETS.map(b => ({ value: b, label: `By ${b}` })) ?? [])]} />
     );
   const fn = draft.metric?.fn ?? "count";
   const fnFields = fieldsForFn(fn, fields);
@@ -77,9 +72,7 @@ export function WidgetEditor({ client, dashboardId, widget, range, preset, onClo
           <WidgetCard client={client} widget={preview} range={range} preset={preset} editable={false} preview onDrill={() => undefined} />
         </div>
         <Row label="Type">
-          <select className="input" value={draft.type} onChange={e => set({ type: e.target.value as WidgetType })}>
-            {WIDGET_TYPES.map(t => <option key={t} value={t}>{WIDGET_LABELS[t]}</option>)}
-          </select>
+          <Combobox className="input" value={draft.type} onValueChange={value => set({ type: value as WidgetType })} options={[...(WIDGET_TYPES.map(t => ({ value: t, label: String((WIDGET_LABELS[t]) ?? "") })) ?? [])]} />
         </Row>
         <Row label="Title">
           <input className="input" value={draft.title} placeholder={defaultTitle(draft, client)} onChange={e => set({ title: e.target.value })} />
@@ -91,22 +84,15 @@ export function WidgetEditor({ client, dashboardId, widget, range, preset, onClo
         ) : (
           <>
             <Row label="Table">
-              <select
+              <Combobox
                 className="input"
                 value={draft.tableId ?? ""}
-                onChange={e => set({ tableId: e.target.value || undefined, viewId: undefined, filters: undefined, dateFieldId: undefined, metric: { fn: "count" }, xFieldId: undefined, seriesFieldId: undefined, groupFieldId: undefined, rowFieldId: undefined, colFieldId: undefined })}
-              >
-                {!draft.tableId && <option value="">Choose a table</option>}
-                {client.schema.tables.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+                onValueChange={value => set({ tableId: value || undefined, viewId: undefined, filters: undefined, dateFieldId: undefined, metric: { fn: "count" }, xFieldId: undefined, seriesFieldId: undefined, groupFieldId: undefined, rowFieldId: undefined, colFieldId: undefined })} options={[...(!draft.tableId ? [{ value: "", label: "Choose a table" }] : []), ...(client.schema.tables.map(t => ({ value: t.id, label: String((t.name) ?? "") })) ?? [])]} />
             </Row>
             {draft.tableId && (
               <>
                 <Row label="Records">
-                  <select className="input" value={draft.viewId ?? ""} onChange={e => set({ viewId: e.target.value || undefined })}>
-                    <option value="">All records</option>
-                    {client.viewsOf(draft.tableId).filter(v => v.type !== "form").map(v => <option key={v.id} value={v.id}>{`In view ${v.name}`}</option>)}
-                  </select>
+                  <Combobox className="input" value={draft.viewId ?? ""} onValueChange={value => set({ viewId: value || undefined })} options={[{ value: "", label: "All records" }, ...(client.viewsOf(draft.tableId).filter(v => v.type !== "form").map(v => ({ value: v.id, label: `In view ${v.name}` })) ?? [])]} />
                 </Row>
                 <div className="dash-field">
                   <span className="dash-field-label">Filter</span>
@@ -115,13 +101,11 @@ export function WidgetEditor({ client, dashboardId, widget, range, preset, onClo
                 <Row label="Date range applies to">{fieldSelect(draft.dateFieldId, v => set({ dateFieldId: v }), dates, "Not affected by the date range")}</Row>
                 <Row label="Value">
                   <div className="dash-inline">
-                    <select className="input" value={fn} onChange={e => {
-                      const next = e.target.value as AggFn;
+                    <Combobox className="input" value={fn} onValueChange={value => {
+                      const next = value as AggFn;
                       const ok = fieldsForFn(next, fields);
                       set({ metric: { fn: next, fieldId: next === "count" ? undefined : ok.some(f => f.id === draft.metric?.fieldId) ? draft.metric?.fieldId : ok[0]?.id } });
-                    }}>
-                      {(Object.keys(FN_LABELS) as AggFn[]).map(f => <option key={f} value={f}>{FN_LABELS[f]}</option>)}
-                    </select>
+                    }} options={[...((Object.keys(FN_LABELS) as AggFn[]).map(f => ({ value: f, label: String((FN_LABELS[f]) ?? "") })) ?? [])]} />
                     {fn !== "count" && fieldSelect(draft.metric?.fieldId, v => set({ metric: { fn, fieldId: v } }), fnFields)}
                   </div>
                 </Row>
@@ -133,10 +117,7 @@ export function WidgetEditor({ client, dashboardId, widget, range, preset, onClo
                     </Row>
                     <Row label="Split into series by">{fieldSelect(draft.seriesFieldId, v => set({ seriesFieldId: v }), groups.filter(f => f.id !== draft.xFieldId), "No series")}</Row>
                     <Row label="Order">
-                      <select className="input" value={draft.sort ?? (isDate(draft.xFieldId) ? "key" : "value")} onChange={e => set({ sort: e.target.value as "value" | "key" })}>
-                        <option value="value">Largest first</option>
-                        <option value="key">By label</option>
-                      </select>
+                      <Combobox className="input" value={draft.sort ?? (isDate(draft.xFieldId) ? "key" : "value")} onValueChange={value => set({ sort: value as "value" | "key" })} options={[{ value: "value", label: "Largest first" }, { value: "key", label: "By label" }]} />
                     </Row>
                     {!draft.seriesFieldId && (
                       <Row label="Show at most">

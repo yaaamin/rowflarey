@@ -8,7 +8,18 @@ order: 30
 
 The REST API lives under `/api/v1` on your Rowflare instance. It is modeled on the Airtable Web API: the same record shape (`id`, `createdTime`, `fields`), field names as keys, `typecast`, `filterByFormula`, `sort`, `view`, `pageSize` and `offset`.
 
-An OpenAPI 3.1 description of these routes is at [rowflare.com/openapi.json](https://rowflare.com/openapi.json) (also `docs/openapi.json` in the repository).
+Open **`/scalar`** on your Rowflare instance for the interactive Scalar API reference. It has two modes:
+
+- **Generic API reference:** the public **`/openapi.json`** preserves the REST schemas from `docs/openapi.json` and discovers registered application/MCP routes, including hosting extensions. Discovered routes are still discovery-only: their request/response schemas are not yet documented.
+- **Live base reference:** use your browser session (automatic when signed in), or connect a personal access token from **Settings → API tokens**, then choose a **Base**. Scalar shows the actual tables, fields, select choices, linked-table identities, typed request bodies, and response schemas for that base. Viewers see read operations only; editors/owners also see writes. Computed fields appear in responses, not writable bodies.
+
+Use **Field keys → IDs** for ID-keyed examples and response schemas. Request bodies always accept field names or IDs; the `returnFieldsByFieldId` query flag controls response keys. Duplicate field names automatically use IDs for that table. Choose **Refresh** after changing tables, fields, choices, or permissions. Links such as `/scalar?base=appExample&fieldKeys=ids` select a base but never bypass authentication.
+
+Tokens entered in the wrapper are kept in memory only and cleared from the input after connecting. Use **Use browser session** to stop using the token. The wrapper authenticates both schema discovery and Try It requests; session-authenticated writes receive `x-rf: 1` automatically. Credentials are not embedded in downloaded documents or persisted by Scalar. Copied code snippets still need your own credentials. **Try It writes are real**—use a disposable base for experiments.
+
+Scalar's pinned browser bundle loads from jsDelivr (internet access is required); requests go directly to your instance, without a Scalar proxy. The page shell and generic reference are public; live metadata requires access to the selected base, and every underlying endpoint still enforces normal permissions. WebSocket upgrades cannot be tried as ordinary HTTP requests. Concrete table URLs in the live reference use the existing parameterized REST handlers, not new per-table API routes.
+
+The standalone REST OpenAPI 3.1 description is also at [rowflare.com/openapi.json](https://rowflare.com/openapi.json).
 
 ## Authentication
 
@@ -29,6 +40,16 @@ A token acts as the user who created it, with that user's role in each workspace
 ```
 
 `GET /api/v1/bases/{baseId}/tables` returns every table with its fields (`id`, `name`, `type`, `options`) and views.
+
+`GET /api/bases/{baseId}/openapi.json?fieldKeys=names` returns an authenticated OpenAPI 3.1 document specialized to that base's live schema. Use `fieldKeys=ids` for field-ID keys (default: `names`). This endpoint, base discovery, and table metadata send `Cache-Control: private, no-store`. No record contents or credentials are used to generate the document; examples are synthetic. Unknown computed result types remain open rather than being guessed.
+
+```sh
+curl -H "Authorization: Bearer $ROWFLARE_TOKEN" \
+  "https://rowflare.example.com/api/bases/$BASE/openapi.json?fieldKeys=ids" \
+  -o base-openapi.json
+```
+
+Downloaded live documents contain private schema metadata such as table names and choices. Share them only with intended recipients.
 
 ## Records
 
@@ -197,7 +218,18 @@ Used by the app's login pages (JSON bodies; they need no token):
 | `POST /api/auth/verify` | `{ "token" }` | Confirms the email address. |
 | `POST /api/auth/verify/resend` | none (signed in) | Mails a new confirmation link; 429 after 5 emails to the address in an hour. |
 
-`GET /api/auth/me` returns `user.emailVerified`, and `GET /api/config` returns `accountMail` (whether the instance can send these emails).
+`GET /api/auth/me` returns `user.emailVerified` and `user.instanceAdmin` (a browser-session capability for navigation). Public `GET /api/config` returns `accountMail`, `setupRequired`, `setupConfigured`, and the effective `signupOpen` flag.
+
+## Instance setup and settings
+
+These are Rowflare app and operator routes, not part of the bearer-token record API. POST and PATCH requests below require `x-rf: 1`.
+
+| Route | Authorization | Body or response |
+| --- | --- | --- |
+| `POST /api/setup` | One-time `INSTANCE_SETUP_CODE` | Send `{ "name", "email", "password", "workspaceName", "code" }`. Returns 201 with `{ "workspaceId" }` and a session cookie. Returns 409 if already claimed. |
+| `POST /api/setup/adopt` | One-time `INSTANCE_ADOPTION_CODE` | Send `{ "email", "code" }` for an existing account. Grants instance admin without issuing a session. See [operator adoption](self-hosting.md#adopt-or-recover-instance-admin-access). |
+| `GET /api/admin/instance/settings` | Instance-admin browser session | Returns `{ "signupPolicy" }`. |
+| `PATCH /api/admin/instance/settings` | Instance-admin browser session | Send `{ "signupPolicy": "invite_only" }` or `{ "signupPolicy": "open" }`. Returns the saved value and records the change in D1. |
 
 ## Limits
 

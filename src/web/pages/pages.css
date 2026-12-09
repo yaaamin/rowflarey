@@ -120,6 +120,19 @@
 .pf-actions { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .pf-done { padding: 48px 28px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .pf-check { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 50%; background: #e4f4e7; color: var(--ok); }
+/* One bounded success entrance; never animate the editable form or its fields. */
+.pf-success { opacity: 1; transition: opacity 200ms var(--ease-out); }
+.pf-success .pf-check { transform: scale(1); transition: transform 200ms var(--ease-out); }
+@starting-style {
+  .pf-success { opacity: 0; }
+  .pf-success .pf-check { transform: scale(0.95); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-success .pf-check { transform: none; transition: none; }
+  @starting-style {
+    .pf-success .pf-check { transform: none; }
+  }
+}
 .pf-done p { margin: 0; color: var(--ink-2); line-height: 1.55; white-space: pre-wrap; max-width: 440px; }
 .pf-foot { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .pf-foot:hover { color: var(--ink-2); }

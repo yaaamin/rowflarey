@@ -37,7 +37,8 @@ describe("account helpers", () => {
     const invite = async () => (await owner.req("POST", `/api/workspaces/${ws}/invites`, { role: "editor" })).json.id as string;
     const fresh = await signInProvenEmail(env, { email: "proven-new@example.com", invite: await invite() });
     expect((await ownedWorkspaces(fresh.userId)).results).toEqual([]);
-    const existing = await signInProvenEmail(env, { email: "proven-1@example.com", invite: await invite() });
+    await signup("proven-existing-invite@example.com");
+    const existing = await signInProvenEmail(env, { email: "proven-existing-invite@example.com", invite: await invite() });
     for (const userId of [fresh.userId, existing.userId]) {
       const m = await env.DB.prepare("SELECT role FROM members WHERE workspace_id = ? AND user_id = ?").bind(ws, userId).first<{ role: string }>();
       expect(m?.role).toBe("editor");
@@ -45,10 +46,15 @@ describe("account helpers", () => {
   });
 
   it("closed sign-up refuses a new email without an invite", async () => {
-    const closed = { ...env, MODE: "selfhost", ALLOW_SIGNUP: "false" };
-    await expect(signInProvenEmail(closed, { email: "proven-closed@example.com" })).rejects.toMatchObject({ status: 403, message: "Sign up is invite-only on this instance" });
-    expect(await userRow("proven-closed@example.com")).toBeNull();
-    expect((await signInProvenEmail(closed, { email: "proven-1@example.com" })).created).toBe(false);
+    await signup("proven-existing-closed@example.com");
+    await env.DB.prepare("UPDATE instance_settings SET signup_policy = 'invite_only' WHERE id = 1").run();
+    try {
+      await expect(signInProvenEmail(env, { email: "proven-closed@example.com" })).rejects.toMatchObject({ status: 403, message: "Sign up is invite-only on this instance" });
+      expect(await userRow("proven-closed@example.com")).toBeNull();
+      expect((await signInProvenEmail(env, { email: "proven-existing-closed@example.com" })).created).toBe(false);
+    } finally {
+      await env.DB.prepare("UPDATE instance_settings SET signup_policy = 'open' WHERE id = 1").run();
+    }
   });
 
   it("sessionHeader returns a cookie that authenticates", async () => {

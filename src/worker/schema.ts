@@ -7,8 +7,9 @@ import m0003 from "../../migrations/0003_ai.sql";
 import m0004 from "../../migrations/0004_hosting.sql";
 import m0005 from "../../migrations/0005_email_codes.sql";
 import m0006 from "../../migrations/0006_no_guests.sql";
+import m0007 from "../../migrations/0007_instance.sql";
 
-const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006]];
+const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007]];
 
 let ready: Promise<void> | null = null;
 
@@ -44,4 +45,14 @@ async function apply(env: Env) {
       await env.DB.prepare("INSERT OR IGNORE INTO _rowflare_schema (version, applied_at) VALUES (?, ?)").bind(version, Date.now()).run();
     }
   }
+  await initializeInstance(env);
+}
+
+/** Capture legacy state once, including when the SQL migrations were applied externally. */
+export async function initializeInstance(env: Env) {
+  await env.DB.prepare(`INSERT INTO instance_settings (id, setup_completed_at, signup_policy)
+    SELECT 1, CASE WHEN populated THEN ? ELSE NULL END, CASE WHEN populated THEN ? ELSE 'invite_only' END
+    FROM (SELECT EXISTS (SELECT 1 FROM users) AS populated)
+    WHERE NOT EXISTS (SELECT 1 FROM instance_settings WHERE id = 1)`)
+    .bind(Date.now(), env.MODE === "cloud" || env.ALLOW_SIGNUP === "true" ? "open" : "invite_only").run();
 }

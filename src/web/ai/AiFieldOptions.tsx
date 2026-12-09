@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // AI settings in the field dialog: template, service, model, prompt, output type, images, automatic updates and a preview.
 import { useEffect, useRef, useState } from "react";
 import type { Choice, Field, FieldOptions, FieldType } from "../../shared/types";
@@ -7,7 +8,7 @@ import { displayCell } from "../../shared/cells";
 import { newChoiceId } from "../../shared/ids";
 import type { BaseClient } from "../base/client";
 import { Button, FieldIcon, Popover, Spinner } from "../ui";
-import { Link } from "../router";
+import { Link } from "@tanstack/react-router";
 import { listBaseServices } from "./api";
 
 export interface AiFieldOptionsProps {
@@ -78,31 +79,22 @@ export default function AiFieldOptions({ client, tableId, field, type, setType, 
     return (
       <div className="ai-options">
         <p className="muted small">No AI services yet. A workspace owner can add one in Settings, AI services.</p>
-        {client.info.role === "owner" && <Link to={`/settings/ai?ws=${client.info.base.workspace_id}`}>Open AI services</Link>}
+        {client.info.role === "owner" && <Link to="/settings/$tab" params={{ tab: "ai" }} search={{ ws: client.info.base.workspace_id }}>Open AI services</Link>}
       </div>
     );
   }
 
   return (
     <div className="stack ai-options">
-      <select className="input" value="" onChange={e => applyTemplate(e.target.value)} aria-label="Start from a template">
-        <option value="">Start from a template</option>
-        {AI_TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-      </select>
+      <Combobox className="input" value="" onValueChange={value => applyTemplate(value)} aria-label="Start from a template" options={[{ value: "", label: "Start from a template" }, ...(AI_TEMPLATES.map(t => ({ value: t.id, label: String((t.label) ?? "") })) ?? [])]} />
       <div className="row">
-        <select className="input" value={ai.serviceId} onChange={e => setAi({ serviceId: e.target.value })} aria-label="AI service">
-          {!services && <option value={ai.serviceId}>Loading...</option>}
-          {services && !service && <option value={ai.serviceId}>Choose a service</option>}
-          {services?.map(s => <option key={s.id} value={s.id}>{s.name}{s.keyRejected ? " (key rejected)" : ""}</option>)}
-        </select>
+        <Combobox className="input" value={ai.serviceId} onValueChange={value => setAi({ serviceId: value })} aria-label="AI service" options={[...(!services ? [{ value: ai.serviceId, label: "Loading..." }] : []), ...(services && !service ? [{ value: ai.serviceId, label: "Choose a service" }] : []), ...(services?.map(s => ({ value: s.id, label: [(s.name), (s.keyRejected ? " (key rejected)" : "")].join("") })) ?? [])]} />
         <input className="input" value={ai.model ?? ""} onChange={e => setAi({ model: e.target.value || undefined })} placeholder={service ? `Model: ${service.model}` : "Model"} aria-label="Model" />
       </div>
       <PromptInput value={ai.prompt} onChange={prompt => setAi({ prompt })} fields={fields} />
       <div>
         <label className="field-label">Answer as</label>
-        <select className="input" value={type} onChange={e => setType(e.target.value as FieldType)} aria-label="Answer type">
-          {AI_OUTPUT_TYPES.map(t => <option key={t} value={t}>{FIELD_TYPES.find(x => x.type === t)?.label}</option>)}
-        </select>
+        <Combobox className="input" value={type} onValueChange={value => setType(value as FieldType)} aria-label="Answer type" options={[...(AI_OUTPUT_TYPES.map(t => ({ value: t, label: String((FIELD_TYPES.find(x => x.type === t)?.label) ?? "") })) ?? [])]} />
       </div>
       {images.length > 0 && (
         <div>

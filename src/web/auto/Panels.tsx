@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Settings panels for the trigger and for each step type.
 import { useEffect, useState, type ReactNode } from "react";
 import type { AiServiceInfo } from "../../shared/ai";
@@ -30,9 +31,7 @@ function TimeZoneSelect({ value, onChange }: { value: string; onChange: (tz: str
   const zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
   const list = [...new Set(["UTC", localZone(), value, ...zones])];
   return (
-    <select className="input" value={value} onChange={e => onChange(e.target.value)} aria-label="Time zone">
-      {list.map(z => <option key={z} value={z}>{z}</option>)}
-    </select>
+    <Combobox className="input" value={value} onValueChange={value => onChange(value)} aria-label="Time zone" options={[...(list.map(z => ({ value: z, label: String((z) ?? "") })) ?? [])]} />
   );
 }
 
@@ -44,19 +43,12 @@ function ScheduleFields({ t, set }: { t: ScheduleTrigger; set: (t: Trigger) => v
   return (
     <>
       <Row label="Repeat">
-        <select className="input" value={t.every} onChange={e => every(e.target.value as ScheduleTrigger["every"])}>
-          <option value="hour">Every few hours</option>
-          <option value="day">Every day</option>
-          <option value="week">Every week</option>
-          <option value="month">Every month</option>
-        </select>
+        <Combobox className="input" value={t.every} onValueChange={value => every(value as ScheduleTrigger["every"])} options={[{ value: "hour", label: "Every few hours" }, { value: "day", label: "Every day" }, { value: "week", label: "Every week" }, { value: "month", label: "Every month" }]} />
       </Row>
       {t.every === "hour" && <Row label="Hours between runs"><input className="input" type="number" min={1} max={24} value={t.interval ?? 1} onChange={e => set({ ...t, interval: clampInt(e.target.value, 1, 24) })} /></Row>}
       {t.every === "week" && (
         <Row label="Day">
-          <select className="input" value={t.weekday ?? 1} onChange={e => set({ ...t, weekday: Number(e.target.value) })}>
-            {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-          </select>
+          <Combobox className="input" value={t.weekday ?? 1} onValueChange={value => set({ ...t, weekday: Number(value) })} options={[...(WEEKDAYS.map((d, i) => ({ value: i, label: String((d) ?? "") })) ?? [])]} />
         </Row>
       )}
       {t.every === "month" && <Row label="Day of the month" hint="Shorter months run on their last day."><input className="input" type="number" min={1} max={31} value={t.monthday ?? 1} onChange={e => set({ ...t, monthday: clampInt(e.target.value, 1, 31) })} /></Row>}
@@ -79,21 +71,13 @@ function DateFields({ t, set, fields }: { t: DateTrigger; set: (t: Trigger) => v
   return (
     <>
       <Row label="Date field">
-        <select className="input" value={t.fieldId} onChange={e => set({ ...t, fieldId: e.target.value })}>
-          {!dates.some(f => f.id === t.fieldId) && <option value="">Choose a date field</option>}
-          {dates.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-        </select>
+        <Combobox className="input" value={t.fieldId} onValueChange={value => set({ ...t, fieldId: value })} options={[...(!dates.some(f => f.id === t.fieldId) ? [{ value: "", label: "Choose a date field" }] : []), ...(dates.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
       </Row>
       <Row label="When" hint={`${offsetText(t.offsetMinutes)} the date`}>
         <div className="auto-inline">
           <input className="input" type="number" min={0} value={amount} onChange={e => offset(Number(e.target.value) || 0, unit, sign)} aria-label="Amount" />
-          <select className="input" value={unit} onChange={e => offset(amount, Number(e.target.value), sign)} aria-label="Unit">
-            {UNITS.map(([l, u]) => <option key={u} value={u}>{l}</option>)}
-          </select>
-          <select className="input" value={sign} onChange={e => offset(amount, unit, Number(e.target.value))} aria-label="Before or after">
-            <option value={-1}>before</option>
-            <option value={1}>after</option>
-          </select>
+          <Combobox className="input" value={unit} onValueChange={value => offset(amount, Number(value), sign)} aria-label="Unit" options={[...(UNITS.map(([l, u]) => ({ value: u, label: String((l) ?? "") })) ?? [])]} />
+          <Combobox className="input" value={sign} onValueChange={value => offset(amount, unit, Number(value))} aria-label="Before or after" options={[{ value: -1, label: "before" }, { value: 1, label: "after" }]} />
         </div>
       </Row>
       <Row label="Time for dates without a time"><input className="input" type="time" value={t.at ?? "09:00"} onChange={e => e.target.value && set({ ...t, at: e.target.value })} /></Row>
@@ -112,15 +96,11 @@ export function TriggerPanel({ client, config, onChange, webhookUrl }: { client:
     <div className="auto-panel">
       <h3 className="auto-panel-title">Trigger</h3>
       <Row label="Run this automation">
-        <select className="input" value={t.type} onChange={e => set(defaultTrigger(e.target.value as Trigger["type"], s, tzOf(t)))}>
-          {TRIGGER_TYPES.map(x => <option key={x} value={x}>{TRIGGER_LABELS[x]}</option>)}
-        </select>
+        <Combobox className="input" value={t.type} onValueChange={value => set(defaultTrigger(value as Trigger["type"], s, tzOf(t)))} options={[...(TRIGGER_TYPES.map(x => ({ value: x, label: String((TRIGGER_LABELS[x]) ?? "") })) ?? [])]} />
       </Row>
       {tableId !== undefined && (
         <Row label="Table">
-          <select className="input" value={tableId} onChange={e => set(withTable(t, e.target.value, s))}>
-            {client.schema.tables.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          <Combobox className="input" value={tableId} onValueChange={value => set(withTable(t, value, s))} options={[...(client.schema.tables.map(x => ({ value: x.id, label: String((x.name) ?? "") })) ?? [])]} />
         </Row>
       )}
       {t.type === "recordUpdated" && (
@@ -184,23 +164,17 @@ function RecordStep({ client, config, step, onChange, tpl }: { client: BaseClien
     <>
       {step.type === "createRecord" ? (
         <Row label="Table">
-          <select className="input" value={step.tableId} onChange={e => onChange({ ...step, tableId: e.target.value, values: {} })}>
-            {client.schema.tables.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
+          <Combobox className="input" value={step.tableId} onValueChange={value => onChange({ ...step, tableId: value, values: {} })} options={[...(client.schema.tables.map(t => ({ value: t.id, label: String((t.name) ?? "") })) ?? [])]} />
         </Row>
       ) : (
         <Row label="Records to update" hint={sources.length ? undefined : "Add a Find records step first, or use a trigger that has a record."}>
-          <select
+          <Combobox
             className="input"
             value={step.target}
-            onChange={e => {
-              const src = sources.find(x => x.value === e.target.value);
+            onValueChange={value => {
+              const src = sources.find(x => x.value === value);
               if (src) onChange({ ...step, target: src.value, tableId: src.tableId, values: src.tableId === step.tableId ? step.values : {} });
-            }}
-          >
-            {!sources.some(x => x.value === step.target) && <option value={step.target}>Choose</option>}
-            {sources.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
-          </select>
+            }} options={[...(!sources.some(x => x.value === step.target) ? [{ value: step.target, label: "Choose" }] : []), ...(sources.map(x => ({ value: x.value, label: String((x.label) ?? "") })) ?? [])]} />
         </Row>
       )}
       <div className="auto-field">
@@ -225,10 +199,7 @@ function RecordStep({ client, config, step, onChange, tpl }: { client: BaseClien
             </div>
           );
         })}
-        <select className="input" value="" onChange={e => e.target.value && onChange({ ...step, values: { ...step.values, [e.target.value]: "" } })} aria-label="Set a field">
-          <option value="">Set a field...</option>
-          {fields.filter(f => !chosen.includes(f.id)).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-        </select>
+        <Combobox className="input" value="" onValueChange={value => value && onChange({ ...step, values: { ...step.values, [value]: "" } })} aria-label="Set a field" options={[{ value: "", label: "Set a field..." }, ...(fields.filter(f => !chosen.includes(f.id)).map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
         <span className="muted small">Option and linked record names are matched, and created when missing. A value that is only a variable keeps its type, so {"{{trigger.record}}"} in a link field links the trigger record.</span>
       </div>
     </>
@@ -241,24 +212,16 @@ function FindStep({ client, step, onChange }: { client: BaseClient; step: Extrac
   return (
     <>
       <Row label="Table">
-        <select className="input" value={step.tableId} onChange={e => onChange({ ...step, tableId: e.target.value, conditions: EMPTY, sort: undefined })}>
-          {client.schema.tables.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
+        <Combobox className="input" value={step.tableId} onValueChange={value => onChange({ ...step, tableId: value, conditions: EMPTY, sort: undefined })} options={[...(client.schema.tables.map(t => ({ value: t.id, label: String((t.name) ?? "") })) ?? [])]} />
       </Row>
       <Row label="Conditions" hint="Text values can use variables, such as {{trigger.body.email}}. A variable that comes out empty finds no records.">
         <FilterEditor fields={fields} spec={step.conditions ?? EMPTY} onChange={spec => onChange({ ...step, conditions: spec })} emptyText="All records." />
       </Row>
       <Row label="Sort">
         <div className="auto-inline">
-          <select className="input" value={sort?.fieldId ?? ""} onChange={e => onChange({ ...step, sort: e.target.value ? [{ fieldId: e.target.value, dir: sort?.dir ?? "asc" }] : undefined })} aria-label="Sort field">
-            <option value="">Table order</option>
-            {fields.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select>
+          <Combobox className="input" value={sort?.fieldId ?? ""} onValueChange={value => onChange({ ...step, sort: value ? [{ fieldId: value, dir: sort?.dir ?? "asc" }] : undefined })} aria-label="Sort field" options={[{ value: "", label: "Table order" }, ...(fields.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
           {sort && (
-            <select className="input" value={sort.dir} onChange={e => onChange({ ...step, sort: [{ fieldId: sort.fieldId, dir: e.target.value as "asc" | "desc" }] })} aria-label="Direction">
-              <option value="asc">Ascending</option>
-              <option value="desc">Descending</option>
-            </select>
+            <Combobox className="input" value={sort.dir} onValueChange={value => onChange({ ...step, sort: [{ fieldId: sort.fieldId, dir: value as "asc" | "desc" }] })} aria-label="Direction" options={[{ value: "asc", label: "Ascending" }, { value: "desc", label: "Descending" }]} />
           )}
         </div>
       </Row>
@@ -282,20 +245,14 @@ function AiStep({ client, step, onChange, tpl }: { client: BaseClient; step: Ext
   return (
     <>
       <Row label="Service" hint={<>AI services are set up by a workspace owner in <a href={`/settings/ai?ws=${client.info.base.workspace_id}`}>Settings, AI services</a>.</>}>
-        <select className="input" value={step.serviceId} onChange={e => onChange({ ...step, serviceId: e.target.value })}>
-          {services && !service && <option value={step.serviceId}>Choose a service</option>}
-          {services?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        <Combobox className="input" value={step.serviceId} onValueChange={value => onChange({ ...step, serviceId: value })} options={[...(services && !service ? [{ value: step.serviceId, label: "Choose a service" }] : []), ...(services?.map(s => ({ value: s.id, label: String((s.name) ?? "") })) ?? [])]} />
       </Row>
       <Row label="Model">
         <input className="input" value={step.model ?? ""} onChange={e => onChange({ ...step, model: e.target.value || undefined })} placeholder={service ? `Default: ${service.model}` : "Default model"} />
       </Row>
       <Row label="Prompt">{tpl(step.prompt, prompt => onChange({ ...step, prompt }), { multiline: true, placeholder: "Write a friendly welcome email for {{trigger.record.Name}}.", label: "Prompt" })}</Row>
       <Row label="Answer" hint={step.output === "json" ? `Ask for the keys you need; later steps use {{steps.${step.id}.json.key}}.` : `Later steps use {{steps.${step.id}.text}}.`}>
-        <select className="input" value={step.output} onChange={e => onChange({ ...step, output: e.target.value as "text" | "json" })}>
-          <option value="text">Text</option>
-          <option value="json">JSON object</option>
-        </select>
+        <Combobox className="input" value={step.output} onValueChange={value => onChange({ ...step, output: value as "text" | "json" })} options={[{ value: "text", label: "Text" }, { value: "json", label: "JSON object" }]} />
       </Row>
     </>
   );
@@ -318,9 +275,7 @@ export function StepPanel({ client, config, step, log, onChange, onMove, onRemov
       body = (
         <>
           <Row label="Method">
-            <select className="input" value={step.method} onChange={e => onChange({ ...step, method: e.target.value as typeof step.method })}>
-              {HTTP_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
+            <Combobox className="input" value={step.method} onValueChange={value => onChange({ ...step, method: value as typeof step.method })} options={[...(HTTP_METHODS.map(m => ({ value: m, label: String((m) ?? "") })) ?? [])]} />
           </Row>
           <Row label="URL">{tpl(step.url, url => onChange({ ...step, url }), { placeholder: "https://example.com/hook", label: "URL" })}</Row>
           <Row label="Headers" hint="Everyone who can edit this base can see header values. Values of headers such as Authorization are hidden in the run log.">
@@ -342,20 +297,13 @@ export function StepPanel({ client, config, step, log, onChange, onMove, onRemov
       body = (
         <>
           <Row label="Send with" hint={<>Resend and SMTP are set up by a workspace owner in <a href={`/settings/email?ws=${client.info.base.workspace_id}`}>Settings, Email sending</a>.</>}>
-            <select className="input" value={step.provider} onChange={e => onChange({ ...step, provider: e.target.value as typeof step.provider })}>
-              <option value="system">System email (when this server has it)</option>
-              <option value="resend">Resend</option>
-              <option value="smtp">SMTP</option>
-            </select>
+            <Combobox className="input" value={step.provider} onValueChange={value => onChange({ ...step, provider: value as typeof step.provider })} options={[{ value: "system", label: "System email (when this server has it)" }, { value: "resend", label: "Resend" }, { value: "smtp", label: "SMTP" }]} />
           </Row>
           <Row label="To" hint="Separate addresses with commas.">{tpl(step.to, to => onChange({ ...step, to }), { placeholder: "ops@example.com", label: "To" })}</Row>
           <Row label="Cc">{tpl(step.cc ?? "", cc => onChange({ ...step, cc: cc || undefined }), { label: "Cc" })}</Row>
           <Row label="Subject">{tpl(step.subject, subject => onChange({ ...step, subject }), { label: "Subject" })}</Row>
           <Row label="Format">
-            <select className="input" value={step.format} onChange={e => onChange({ ...step, format: e.target.value as "text" | "html" })}>
-              <option value="text">Plain text</option>
-              <option value="html">HTML</option>
-            </select>
+            <Combobox className="input" value={step.format} onValueChange={value => onChange({ ...step, format: value as "text" | "html" })} options={[{ value: "text", label: "Plain text" }, { value: "html", label: "HTML" }]} />
           </Row>
           <Row label="Message" hint={step.format === "html" ? "Values from records are escaped, so they show as text." : undefined}>{tpl(step.body, b => onChange({ ...step, body: b }), { multiline: true, label: "Message" })}</Row>
         </>
@@ -369,17 +317,12 @@ export function StepPanel({ client, config, step, log, onChange, onMove, onRemov
       body = (
         <>
           <Row label="Take the first column when">
-            <select className="input" value={step.match} onChange={e => onChange({ ...step, match: e.target.value as "all" | "any" })}>
-              <option value="all">all conditions hold</option>
-              <option value="any">any condition holds</option>
-            </select>
+            <Combobox className="input" value={step.match} onValueChange={value => onChange({ ...step, match: value as "all" | "any" })} options={[{ value: "all", label: "all conditions hold" }, { value: "any", label: "any condition holds" }]} />
           </Row>
           {step.conditions.map((c, i) => (
             <div key={i} className="auto-cond">
               {tpl(c.left, left => setCond(i, { left }), { placeholder: "{{trigger.record.Stage}}", label: "Value" })}
-              <select className="input" value={c.op} onChange={e => setCond(i, { op: e.target.value as BranchOp })} aria-label="Comparison">
-                {BRANCH_OPS.map(op => <option key={op} value={op}>{BRANCH_LABELS[op]}</option>)}
-              </select>
+              <Combobox className="input" value={c.op} onValueChange={value => setCond(i, { op: value as BranchOp })} aria-label="Comparison" options={[...(BRANCH_OPS.map(op => ({ value: op, label: String((BRANCH_LABELS[op]) ?? "") })) ?? [])]} />
               {c.op !== "empty" && c.op !== "notempty" && tpl(c.right ?? "", right => setCond(i, { right }), { label: "Compared with" })}
               <button className="icon-btn" disabled={step.conditions.length === 1} onClick={() => onChange({ ...step, conditions: step.conditions.filter((_, j) => j !== i) })} aria-label="Remove condition"><Icon name="x" size={14} /></button>
             </div>

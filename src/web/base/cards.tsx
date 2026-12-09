@@ -1,3 +1,4 @@
+import { Combobox } from "../Combobox";
 // Record cards shared by kanban, gallery and calendar: cover image, title, first fields with a value.
 import type { ReactNode } from "react";
 import type { Attachment, Field, Row, View } from "../../shared/types";
@@ -130,10 +131,7 @@ export function CardSettings({ client, view, anchor, onClose, exclude = [], chil
     <Popover anchor={anchor} onClose={onClose} width={300} align="end" className="kb-settings">
       {children}
       <label className="field-label">Card cover</label>
-      <select className="input" disabled={ro} value={view.config.coverFieldId ?? ""} onChange={e => client.updateViewConfig(view.id, { coverFieldId: e.target.value || undefined })}>
-        <option value="">No cover</option>
-        {attachments.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-      </select>
+      <Combobox className="input" disabled={ro} value={view.config.coverFieldId ?? ""} onValueChange={value => client.updateViewConfig(view.id, { coverFieldId: value || undefined })} options={[{ value: "", label: "No cover" }, ...(attachments.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
       <div className="kb-settings-head">
         <label className="field-label">Fields on cards</label>
         <span className="muted small">First {CARD_FIELDS} with a value</span>

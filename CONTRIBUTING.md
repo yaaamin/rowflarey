@@ -17,7 +17,7 @@ npm run build:web
 npx wrangler dev
 ```
 
-Open http://127.0.0.1:8787 and sign up (the first local account becomes the owner).
+Open http://127.0.0.1:8787 and claim the local instance with the `INSTANCE_SETUP_CODE` from `.dev.vars`. To test public registration, enable it in **Settings → Instance → Access**.
 
 ## Checks
 

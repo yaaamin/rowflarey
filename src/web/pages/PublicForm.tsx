@@ -120,7 +120,7 @@ export default function PublicForm({ shareId }: { shareId: string }) {
     content = <div className="pf-done"><Spinner size={24} /></div>;
   } else if (done) {
     content = (
-      <div className="pf-done" role="status">
+      <div key="success" className="pf-done pf-success" role="status">
         <span className="pf-check"><Icon name="check" size={26} /></span>
         <h1 style={{ fontSize: 20 }}>{form.title}</h1>
         <p>{form.successText}</p>

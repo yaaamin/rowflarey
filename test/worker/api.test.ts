@@ -166,6 +166,21 @@ describe("HTTP API", () => {
     const anon = new Client();
     const def = await anon.req("GET", `/api/forms/${share.json.shareId}`);
     expect(def.status).toBe(200);
+    expect(def.json).toMatchObject({ layout: "classic", hideBranding: false });
+    const appearance = { layout: "steps", hideBranding: true, companyName: "Example", accent: "#114477" };
+    const intro = { kind: "text", id: "intro", heading: "Welcome", body: "Please enter your details." };
+    await c.req("POST", `/api/bases/${baseId}/schema`, {
+      op: "updateView", viewId: form.id, patch: { config: { form: {
+        ...form.config.form, fields: [intro, ...form.config.form.fields],
+        shareId: share.json.shareId, ...appearance, logo: "https://example.com/tracker.png",
+      } } },
+    });
+    const updated = await anon.req("GET", `/api/forms/${share.json.shareId}`);
+    expect(updated.json).toMatchObject(appearance);
+    expect(updated.json.blocks).toEqual([{ ...intro, position: 0 }]);
+    expect(updated.json.fields).toEqual(def.json.fields);
+    expect(updated.json).not.toHaveProperty("logo");
+    expect(updated.json).not.toHaveProperty("shareId");
     const nameField = def.json.fields.find((f: any) => f.name === "Name");
     const before = (await c.req("POST", `/api/bases/${baseId}/query`, { tableId: form.tableId, limit: 0 })).json.ids.length;
     const sub = await anon.req("POST", `/api/forms/${share.json.shareId}`, { cells: { [nameField.id]: "Submitted via form" } });

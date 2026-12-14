@@ -53,7 +53,7 @@ export async function sendResend(key: string, from: string, fromName: string | n
     throw new StepError(`Could not reach Resend: ${message(e)}`, true);
   }
   const text = await res.text();
-  if (!res.ok) throw new StepError(`Resend answered ${res.status}: ${text.slice(0, 300)}`, res.status >= 500 || res.status === 429);
+  if (!res.ok) throw new StepError(`Resend answered ${res.status}: ${text.slice(0, 300)}`, res.status >= 500 || res.status === 429 || res.status === 408, { status: res.status });
   try {
     return { messageId: String(JSON.parse(text).id) };
   } catch {
@@ -66,7 +66,7 @@ export async function sendSystem(binding: SendEmail, from: string, m: OutMail): 
   try {
     return { messageId: (await binding.send(msg)).messageId };
   } catch (e) {
-    throw new StepError(`Cloudflare Email could not send: ${message(e)}`);
+    throw new StepError(`Cloudflare Email could not send: ${message(e)}`, true);
   }
 }
 

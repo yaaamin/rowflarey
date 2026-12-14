@@ -7,6 +7,8 @@ import type { Value } from "./formula";
 export interface CoerceContext {
   /** When true, unknown select options are created (paste, import, API typecast). */
   typecast?: boolean;
+  /** May reject a schema mutation before changing the cached options. */
+  beforeNewChoice?: () => void;
   /** Called when a new select choice is created during typecast. */
   onNewChoice?: (field: Field, choice: Choice) => void;
   /** Resolves a typed name to a record id in the linked table (paste / typecast of link cells). */
@@ -103,6 +105,7 @@ function resolveChoice(field: Field, v: unknown, ctx: CoerceContext): string | n
   const byName = choices.find(c => c.name === s) ?? choices.find(c => c.name.toLowerCase() === s.toLowerCase());
   if (byName) return byName.id;
   if (!ctx.typecast) return null;
+  ctx.beforeNewChoice?.();
   const choice: Choice = { id: newChoiceId(), name: s, color: COLORS[choices.length % COLORS.length] };
   field.options.choices = [...choices, choice];
   ctx.onNewChoice?.(field, choice);

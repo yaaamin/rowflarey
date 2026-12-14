@@ -53,6 +53,6 @@ describe("MCP automation tools", () => {
     const viewerToken = await addViewer(x.c, x.wsId, "mcp-auto-viewer-v@example.com");
     const r = await call(await mcpClient(viewerToken), "list_automations", { baseId: x.baseId });
     expect(r.isError).toBe(true);
-    expect(JSON.stringify(r.content)).toContain("Only editors can see automations");
+    expect(JSON.stringify(r.content)).toContain("You have read-only access to this base");
   });
 });

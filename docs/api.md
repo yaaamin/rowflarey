@@ -11,7 +11,7 @@ The REST API lives under `/api/v1` on your Rowflare instance. It is modeled on t
 Open **`/scalar`** on your Rowflare instance for the interactive Scalar API reference. It has two modes:
 
 - **Generic API reference:** the public **`/openapi.json`** preserves the REST schemas from `docs/openapi.json` and discovers registered application/MCP routes, including hosting extensions. Discovered routes are still discovery-only: their request/response schemas are not yet documented.
-- **Live base reference:** use your browser session (automatic when signed in), or connect a personal access token from **Settings → API tokens**, then choose a **Base**. Scalar shows the actual tables, fields, select choices, linked-table identities, typed request bodies, and response schemas for that base. Viewers see read operations only; editors/owners also see writes. Computed fields appear in responses, not writable bodies.
+- **Live base reference:** use your browser session (automatic when signed in), or connect a personal access token from **Settings → API tokens**, then choose a **Base**. Scalar shows the actual tables, fields, select choices, linked-table identities, typed request bodies, and response schemas for that base. Read-only callers see read operations only. Record writers also see writes. Computed fields appear in responses, not writable bodies.
 
 Use **Field keys → IDs** for ID-keyed examples and response schemas. Request bodies always accept field names or IDs; the `returnFieldsByFieldId` query flag controls response keys. Duplicate field names automatically use IDs for that table. Choose **Refresh** after changing tables, fields, choices, or permissions. Links such as `/scalar?base=appExample&fieldKeys=ids` select a base but never bypass authentication.
 
@@ -29,7 +29,9 @@ Create a personal access token in **Settings, API tokens**. Send it as a bearer 
 curl -H "Authorization: Bearer $ROWFLARE_TOKEN" https://rowflare.example.com/api/v1/bases
 ```
 
-A token acts as the user who created it, with that user's role in each workspace (viewer tokens can read but not write). Tokens are stored hashed; you see the value once. Delete a token to revoke it.
+Choose a workspace, optionally one base, an access level and a lifetime of 1 to 365 days. `read` allows reads. `write` adds record changes. `schema` adds schema changes, sharing and automation management. The owner's current permanent role and private base access still apply. Temporary session grants do not apply. Tokens are stored hashed. You see the value once. Delete a token to revoke it.
+
+Existing tokens expire 90 days after migration `0009`. Rotate them before that deadline. See the [security model](security-model.md) for migration and role details.
 
 ## Bases and schema
 
@@ -148,7 +150,7 @@ A text, email, URL or phone field set to match a field of another table keeps it
 
 ## Automations
 
-These routes use the session of a signed-in editor or owner (the same requests the automations page makes), not a personal access token. Definitions are stored with table and field ids; see [the MCP tools](mcp.md#automations) to create them by name.
+Automation management requires creator, admin or owner access and a browser session or a token with the schema level. Definitions are stored with table and field ids; see [the MCP tools](mcp.md#automations) to create them by name.
 
 | Route | What it does |
 | --- | --- |

@@ -112,7 +112,7 @@ export function fieldsAfter(t: TableCtx, res: MutationResult): Field[] {
   return res.schema ? fieldsOf(res.schema, t.table.id) : t.fields;
 }
 
-export async function loadTable(c: AppContext, baseId: string, tableKey: string, need: "read" | "write"): Promise<TableCtx> {
+export async function loadTable(c: AppContext, baseId: string, tableKey: string, need: "read" | "write" | "schema"): Promise<TableCtx> {
   const a = await baseAccess(c, baseId, need);
   const schema = await a.stub.schema();
   const table = tableOf(schema, tableKey);

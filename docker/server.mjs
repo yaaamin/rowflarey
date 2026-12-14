@@ -15,7 +15,7 @@ const port = Number(process.env.PORT || 8787);
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(root, "data"));
 
 if (!existsSync(optionsPath)) {
-  console.error(`${optionsPath} not found. Run "npm run build:docker" first.`);
+  console.error(`${optionsPath} not found. Run "bun run build:docker" first.`);
   process.exit(1);
 }
 mkdirSync(dataDir, { recursive: true });

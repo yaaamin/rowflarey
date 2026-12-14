@@ -3,15 +3,25 @@
 import { Hono } from "hono";
 import { buildOpenApi, scalarHtml } from "./api-docs";
 import { buildBaseOpenApi } from "./api-docs-schema";
-import { baseAccess, HttpError, ROLE_RANK, stubFor, workspaceMembers, type AppContext, type Vars } from "./access";
+import { baseAccess, HttpError, stubFor, workspaceMembers, type AppContext, type Vars } from "./access";
+import { can, roles } from "../shared/permissions";
+import { credentials, revokeSession } from "./modules/workspaces/credentials";
+import { privacy } from "./modules/workspaces/privacy";
 import type { Env } from "./env";
 import { authenticate, clearCookie, hashPassword, randomToken, sha256, verifyPassword, type User } from "./auth";
 import { requireUser } from "./access";
-import { acceptInvite, checkInvite, createAccount, createWorkspace, newId, normalEmail, sessionHeader, signInProvenEmail, syncMembers } from "./accounts";
+import { requireWorkspace } from "./modules/workspaces/access";
+import { listWorkspaces } from "./modules/workspaces/repository";
+import { workspaceReads } from "./modules/workspaces/routes";
+import { administration } from "./modules/workspaces/administration";
+import { changeMember } from "./modules/workspaces/members";
+import { acceptInvite, checkInvite, createAccount, createWorkspace, newId, normalEmail, sessionHeader, signInProvenEmail } from "./accounts";
 import { adoptAdmin, claimInstance, instanceState, isInstanceAdmin, requireInstanceAdmin, saveSignupPolicy, setupConfigured } from "./instance";
 import { TEMPLATES } from "./templates";
 import type { RowOp, SchemaOp } from "./base-do";
+import { bulkRequest } from "./base/jobs";
 import type { Role } from "../shared/types";
+import { formDefinition } from "../shared/forms";
 import { COLORS, COMPUTED_TYPES } from "../shared/types";
 import { newAttachmentId } from "../shared/ids";
 import { apiV1 } from "./api-v1";
@@ -23,7 +33,7 @@ import { ensureSchema } from "./schema";
 import { devHostingRoutes, useDevHosting } from "./dev-hosting";
 import { codeMail, instanceMailer, issueToken, resetMail, underMailLimit, useToken, verifyMail } from "./account-mail";
 import { checkCode, emailAuthMode, issueCode } from "./email-code";
-import { addUpload, recountStorage, storageUsed, workspaceUsage } from "./limits";
+import { addUpload, recountStorage, storageUsed } from "./limits";
 import { failure, hosting, hostingExempt, LimitError, planFor, setHosting, type Hosting, type LimitInfo } from "./hosting";
 
 export { BaseDO } from "./base-do";
@@ -43,7 +53,7 @@ const isSecure = (c: AppContext) => new URL(c.req.url).protocol === "https:" || 
 app.onError((err, c) => {
   if (err instanceof LimitError) return c.json({ error: err.message, limit: err.limit }, 402);
   if (err instanceof HttpError) return c.json({ error: err.message }, err.status as 400);
-  console.error(err);
+  console.error(c.res.headers.get("x-request-id"), err);
   return c.json({ error: "Internal error" }, 500);
 });
 
@@ -51,17 +61,29 @@ const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/signup", "/api/auth
 
 // Auth for every API call; cookie-authenticated writes must carry a custom header (CSRF guard).
 app.use("/api/*", async (c, next) => {
+  if (c.req.method === "GET" && (c.req.path === "/api/auth/me" || /^\/api\/workspaces(?:\/|$)/.test(c.req.path))) {
+    c.header("X-Request-Id", crypto.randomUUID());
+    c.header("Cache-Control", "private, no-store");
+  }
   useDevHosting(c.env);
   await ensureSchema(c.env);
   const auth = await authenticate(c.env, c.req.raw);
   c.set("user", auth?.user ?? null);
   c.set("via", auth?.via ?? null);
+  c.set("sessionId", auth?.sessionId);
+  c.set("tokenId", auth?.tokenId);
+  c.set("policy", auth?.policy);
   const m = c.req.method;
+  // Only resource-authorized endpoints accept bearer credentials. Never use them for account changes.
+  if (auth?.via === "token" && !/^\/api\/(?:v1|bases|files)\//.test(c.req.path) &&
+      !(m === "GET" && /^\/api\/(?:auth\/me|workspaces(?:\/[^/]+\/bases)?)$/.test(c.req.path))) {
+    throw new HttpError(403, "A browser session is required");
+  }
   // Webhooks, public forms and read-only view links authenticate otherwise; a hosting may add more exempt prefixes.
   const exempt = c.req.path.startsWith("/api/forms/") || c.req.path.startsWith("/api/shared/") || c.req.path.startsWith("/api/hooks/") || hostingExempt(c.req.path);
   // Sign-in posts need it too, without a session: a form on another site must not sign a visitor into someone else's account.
   const signIn = m === "POST" && SIGN_IN_PATHS.has(c.req.path);
-  const sessionWrite = auth?.via === "session" && m !== "GET" && m !== "HEAD" && (!exempt || c.req.path === "/api/admin/instance/settings");
+  const sessionWrite = auth?.via === "session" && m !== "GET" && m !== "HEAD" && (!exempt || c.req.path.startsWith("/api/admin/instance/"));
   if ((signIn || sessionWrite) && c.req.header("x-rf") !== "1") throw new HttpError(403, "Missing x-rf header");
   await next();
 });
@@ -153,6 +175,8 @@ app.patch("/api/admin/instance/settings", async c => {
   await saveSignupPolicy(c.env, user.id, signupPolicy);
   return c.json({ signupPolicy });
 });
+
+app.route("/api/admin/instance", administration);
 
 /** Password routes exist only in password mode, the code routes only in code mode. */
 function requireEmailAuth(c: AppContext, mode: "password" | "code") {
@@ -271,6 +295,7 @@ app.post("/api/auth/login", async c => {
   const b = await body<{ email: string; password: string; invite?: string }>(c);
   const row = await c.env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?").bind(String(b.email ?? "").trim().toLowerCase()).first<{ id: string; password_hash: string }>();
   if (!row || !(await verifyPassword(String(b.password ?? ""), row.password_hash))) throw new HttpError(401, "Wrong email or password");
+  if (await c.env.DB.prepare("SELECT 1 FROM suspended_accounts WHERE user_id = ?").bind(row.id).first()) throw new HttpError(403, "Account suspended");
   if (b.invite) await acceptInvite(c.env, b.invite, row.id);
   c.header("Set-Cookie", await sessionHeader(c.env, row.id, isSecure(c)));
   return c.json({ ok: true });
@@ -278,18 +303,17 @@ app.post("/api/auth/login", async c => {
 
 app.post("/api/auth/logout", async c => {
   const auth = await authenticate(c.env, c.req.raw);
-  if (auth?.sessionId) await c.env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(auth.sessionId).run();
+  if (auth?.sessionId) await revokeSession(c.env, auth.user.id, auth.sessionId);
   c.header("Set-Cookie", clearCookie(isSecure(c)));
   return c.json({ ok: true });
 });
 
 app.get("/api/auth/me", async c => {
-  c.header("Cache-Control", "private, no-store");
   const u = c.get("user");
   if (!u) return c.json({ user: null, workspaces: [] });
   return c.json({
     user: { ...u, emailVerified: await emailVerified(c.env, u.id), instanceAdmin: c.get("via") === "session" && await isInstanceAdmin(c.env, u.id) },
-    workspaces: await listWorkspaces(c.env, u.id),
+    workspaces: await listWorkspaces(c.env, u.id, c.get("sessionId"), c.get("policy")),
   });
 });
 
@@ -309,29 +333,7 @@ app.patch("/api/auth/me", async c => {
 
 // ---------- workspaces & members ----------
 
-async function listWorkspaces(env: Env, userId: string) {
-  const { results } = await env.DB.prepare(
-    "SELECT w.id, w.name, m.role FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.created_at",
-  )
-    .bind(userId)
-    .all<{ id: string; name: string; role: Role }>();
-  return results;
-}
-
-async function workspaceRole(env: Env, wsId: string, userId: string): Promise<Role | null> {
-  const r = await env.DB.prepare("SELECT role FROM members WHERE workspace_id = ? AND user_id = ?").bind(wsId, userId).first<{ role: Role }>();
-  return r?.role ?? null;
-}
-
-async function requireWorkspace(c: AppContext, wsId: string, need: Role) {
-  const u = requireUser(c);
-  const role = await workspaceRole(c.env, wsId, u.id);
-  if (!role) throw new HttpError(404, "Workspace not found");
-  if (ROLE_RANK[role] < ROLE_RANK[need]) throw new HttpError(403, "You do not have permission to do that");
-  return { user: u, role };
-}
-
-app.get("/api/workspaces", async c => c.json(await listWorkspaces(c.env, requireUser(c).id)));
+app.route("/api", workspaceReads);
 
 app.post("/api/workspaces", async c => {
   const u = requireUser(c);
@@ -356,32 +358,20 @@ app.delete("/api/workspaces/:ws", async c => {
   return c.json({ ok: true });
 });
 
-app.get("/api/workspaces/:ws/members", async c => {
-  await requireWorkspace(c, c.req.param("ws"), "viewer");
-  return c.json(await workspaceMembers(c.env, c.req.param("ws")));
-});
-
 app.patch("/api/workspaces/:ws/members/:user", async c => {
   const wsId = c.req.param("ws");
-  await requireWorkspace(c, wsId, "owner");
+  const actor = await requireWorkspace(c, wsId, "members");
   const b = await body<{ role: Role }>(c);
-  if (!(b.role in ROLE_RANK)) throw new HttpError(400, "Invalid role");
-  if (b.role !== "owner") {
-    const owners = await c.env.DB.prepare("SELECT count(*) n FROM members WHERE workspace_id = ? AND role = 'owner' AND user_id <> ?").bind(wsId, c.req.param("user")).first<{ n: number }>();
-    if (!owners?.n) throw new HttpError(400, "A workspace needs at least one owner");
-  }
-  await c.env.DB.prepare("UPDATE members SET role = ? WHERE workspace_id = ? AND user_id = ?").bind(b.role, wsId, c.req.param("user")).run();
-  await syncMembers(c.env, wsId);
+  if (!roles.includes(b.role)) throw new HttpError(400, "Invalid role");
+  if (actor.role !== "owner" && can(b.role, "members")) throw new HttpError(403, "Only owners can assign this role");
+  await changeMember(c, wsId, c.req.param("user"), b.role, actor.role);
   return c.json({ ok: true });
 });
 
 app.delete("/api/workspaces/:ws/members/:user", async c => {
   const wsId = c.req.param("ws");
-  const { user } = await requireWorkspace(c, wsId, user0(c) === c.req.param("user") ? "viewer" : "owner");
-  const owners = await c.env.DB.prepare("SELECT count(*) n FROM members WHERE workspace_id = ? AND role = 'owner' AND user_id <> ?").bind(wsId, c.req.param("user")).first<{ n: number }>();
-  if (!owners?.n) throw new HttpError(400, "A workspace needs at least one owner");
-  await c.env.DB.prepare("DELETE FROM members WHERE workspace_id = ? AND user_id = ?").bind(wsId, c.req.param("user")).run();
-  await syncMembers(c.env, wsId);
+  const { user, role } = await requireWorkspace(c, wsId, user0(c) === c.req.param("user") ? "viewer" : "members");
+  await changeMember(c, wsId, c.req.param("user"), null, role);
   return c.json({ ok: true, self: user.id === c.req.param("user") });
 });
 
@@ -391,9 +381,11 @@ function user0(c: AppContext) {
 
 app.post("/api/workspaces/:ws/invites", async c => {
   const wsId = c.req.param("ws");
-  const { user } = await requireWorkspace(c, wsId, "owner");
+  const { user, role: caller } = await requireWorkspace(c, wsId, "members");
   const b = await body<{ role?: Role }>(c);
-  const role: Role = b.role && b.role in ROLE_RANK ? b.role : "editor";
+  const role = b.role ?? "editor";
+  if (!roles.includes(role)) throw new HttpError(400, "Invalid role");
+  if (caller !== "owner" && can(role, "members")) throw new HttpError(403, "Only owners can invite this role");
   const inviteId = randomToken(18);
   await c.env.DB.prepare("INSERT INTO invites (id, workspace_id, role, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(inviteId, wsId, role, user.id, Date.now(), Date.now() + 7 * 86400000)
@@ -435,12 +427,6 @@ async function destroyBase(env: Env, baseId: string) {
   await env.DB.prepare("DELETE FROM bases WHERE id = ?").bind(baseId).run();
 }
 
-app.get("/api/workspaces/:ws/bases", async c => {
-  await requireWorkspace(c, c.req.param("ws"), "viewer");
-  const { results } = await c.env.DB.prepare("SELECT id, name, color, created_at FROM bases WHERE workspace_id = ? ORDER BY created_at").bind(c.req.param("ws")).all();
-  return c.json(results);
-});
-
 /** Refuses a new base when the workspace's plan has no room for it. */
 async function checkBaseLimit(env: Env, wsId: string) {
   const plan = await planFor(env, wsId);
@@ -452,7 +438,7 @@ async function checkBaseLimit(env: Env, wsId: string) {
 
 app.post("/api/workspaces/:ws/bases", async c => {
   const wsId = c.req.param("ws");
-  const { user } = await requireWorkspace(c, wsId, "editor");
+  const { user } = await requireWorkspace(c, wsId, "createBase");
   await checkBaseLimit(c.env, wsId);
   const b = await body<{ name?: string; template?: string }>(c);
   const template = TEMPLATES.some(t => t.slug === b.template) ? b.template! : "blank";
@@ -460,31 +446,15 @@ app.post("/api/workspaces/:ws/bases", async c => {
   return c.json({ id: await createBase(c.env, wsId, name, template, user) });
 });
 
-// ---------- plan, usage and billing ----------
-
-app.get("/api/workspaces/:ws/usage", async c => {
-  const wsId = c.req.param("ws");
-  await requireWorkspace(c, wsId, "viewer");
-  return c.json(await workspaceUsage(c.env, wsId));
-});
-
-app.get("/api/workspaces/:ws/billing", async c => {
-  const wsId = c.req.param("ws");
-  const { user } = await requireWorkspace(c, wsId, "viewer");
-  const billing = hosting().billing;
-  if (!billing) throw new HttpError(404, "Not found");
-  return c.json(await billing(c.env, wsId, user.id));
-});
-
 app.get("/api/bases/:base", async c => {
   const a = await baseAccess(c, c.req.param("base"), "read");
   const members = await workspaceMembers(c.env, a.base.workspace_id);
   await a.stub.setMembers(members);
-  return c.json({ base: a.base, role: a.role, writable: a.writable, schema: await a.stub.schema(), members, me: a.user });
+  return c.json({ base: a.base, role: a.role, writable: a.writable, restricted: a.restricted, schema: await a.stub.schema(), members, me: a.user });
 });
 
 app.patch("/api/bases/:base", async c => {
-  const a = await baseAccess(c, c.req.param("base"), "write");
+  const a = await baseAccess(c, c.req.param("base"), "schema");
   const b = await body<{ name?: string; color?: string }>(c);
   await c.env.DB.prepare("UPDATE bases SET name = coalesce(?, name), color = coalesce(?, color) WHERE id = ?").bind(b.name?.trim() || null, b.color ?? null, a.base.id).run();
   return c.json({ ok: true });
@@ -535,14 +505,52 @@ app.post("/api/bases/:base/paths/explain", async c => {
   return c.json({ path: unwrap(await a.stub.explainPath(String(b.fieldId), Number(b.rowId), Number(b.targetId))) });
 });
 
+app.post("/api/bases/:base/jobs/bulk", async c => {
+  const a = await baseAccess(c, c.req.param("base"), "write");
+  const session = c.get("sessionId");
+  if (!session || c.get("via") !== "session") throw new HttpError(403, "Bulk updates require a browser session");
+  const request = bulkRequest.safeParse(await body<unknown>(c));
+  if (!request.success || JSON.stringify(request.data).length > 65536) throw new HttpError(400, "Invalid bulk update");
+  const job = unwrap(await a.stub.submitBulk(a.actor, session, request.data));
+  if (!job) throw new HttpError(409, "Request ID already used for a different selection or update");
+  return c.json(job, 202);
+});
+
+app.get("/api/bases/:base/jobs/bulk/:id", async c => {
+  const a = await baseAccess(c, c.req.param("base"), "read");
+  const job = await a.stub.bulkStatus(a.user.id, Number(c.req.param("id")));
+  if (!job) throw new HttpError(404, "Job not found");
+  c.header("Cache-Control", "no-store");
+  return c.json(job);
+});
+
+app.post("/api/bases/:base/jobs/bulk/:id/cancel", async c => {
+  const a = await baseAccess(c, c.req.param("base"), "write");
+  const job = await a.stub.cancelBulk(a.user.id, Number(c.req.param("id")));
+  if (!job) throw new HttpError(404, "Job not found");
+  return c.json(job);
+});
+
+app.post("/api/bases/:base/jobs/:id/retry", async c => {
+  const a = await baseAccess(c, c.req.param("base"), "schema");
+  await a.stub.retryMaintenance(Number(c.req.param("id")));
+  return c.json({ ok: true });
+});
+
 app.post("/api/bases/:base/rows", async c => {
   const a = await baseAccess(c, c.req.param("base"), "write");
   const b = await body<RowOp & { clientId?: string }>(c);
-  return c.json(unwrap(await a.stub.rowOp(a.actor, b, b.clientId)));
+  const result = await a.stub.rowOp(a.actor, b, b.clientId);
+  if (!result.ok && result.conflict) {
+    const requestId = crypto.randomUUID();
+    c.header("X-Request-Id", requestId);
+    return c.json({ error: { code: "record_conflict", message: result.error, details: result.conflict, requestId } }, 409);
+  }
+  return c.json(unwrap(result));
 });
 
 app.post("/api/bases/:base/schema", async c => {
-  const a = await baseAccess(c, c.req.param("base"), "write");
+  const a = await baseAccess(c, c.req.param("base"), "schema");
   const b = await body<SchemaOp & { clientId?: string }>(c);
   const res = unwrap(await a.stub.schemaOp(a.actor, b, b.clientId));
   return c.json({ schema: res.schema, id: res.id });
@@ -553,7 +561,9 @@ app.get("/api/bases/:base/ws", async c => {
   if (c.req.header("Upgrade") !== "websocket") throw new HttpError(426, "Expected WebSocket");
   const headers = new Headers(c.req.raw.headers);
   headers.set("x-user-id", a.user.id);
-  headers.set("x-user-name", a.user.name);
+  headers.set("x-user-name", encodeURIComponent(a.user.name));
+  headers.set("x-auth-kind", c.get("via")!);
+  headers.set("x-auth-id", c.get("sessionId") ?? c.get("tokenId") ?? "");
   return a.stub.fetch(new Request(c.req.url, { headers }));
 });
 
@@ -566,7 +576,7 @@ app.get("/api/bases/:base/export.csv", async c => {
 });
 
 app.post("/api/bases/:base/import/airtable", async c => {
-  const a = await baseAccess(c, c.req.param("base"), "write");
+  const a = await baseAccess(c, c.req.param("base"), "schema");
   const b = await body<{ token: string; airtableBaseId: string }>(c);
   return c.json(unwrap(await a.stub.startAirtableImport(a.actor, b)));
 });
@@ -617,7 +627,7 @@ app.post("/api/bases/:base/attachments", async c => {
 app.get("/api/files/*", async c => {
   const key = decodeURIComponent(c.req.path.slice("/api/files/".length));
   const baseId = key.split("/")[0];
-  // Files of a base are visible to its members, and to anyone holding a form link for uploads they just made.
+  // Private attachments use the same membership, base and token checks as records.
   await baseAccess(c, baseId, "read");
   return serveFile(c, key);
 });
@@ -628,7 +638,7 @@ async function serveFile(c: AppContext, key: string): Promise<Response> {
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
   headers.set("etag", obj.httpEtag);
-  headers.set("Cache-Control", "private, max-age=3600");
+  headers.set("Cache-Control", "private, no-store");
   const inline = /^(image|video|audio)\/|^application\/pdf$/.test(obj.httpMetadata?.contentType ?? "");
   headers.set("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${key.split("/").pop()}"`);
   headers.set("X-Content-Type-Options", "nosniff");
@@ -639,7 +649,7 @@ async function serveFile(c: AppContext, key: string): Promise<Response> {
 // ---------- public forms ----------
 
 app.post("/api/bases/:base/forms", async c => {
-  const a = await baseAccess(c, c.req.param("base"), "write");
+  const a = await baseAccess(c, c.req.param("base"), "share");
   const b = await body<{ viewId: string }>(c);
   const schema = await a.stub.schema();
   const view = schema.views.find(v => v.id === b.viewId && v.type === "form");
@@ -654,7 +664,7 @@ app.post("/api/bases/:base/forms", async c => {
 });
 
 app.delete("/api/bases/:base/forms/:share", async c => {
-  const a = await baseAccess(c, c.req.param("base"), "write");
+  const a = await baseAccess(c, c.req.param("base"), "schema");
   const share = await c.env.DB.prepare("SELECT view_id FROM shares WHERE id = ? AND base_id = ?").bind(c.req.param("share"), a.base.id).first<{ view_id: string }>();
   if (!share) throw new HttpError(404, "Not found");
   await c.env.DB.prepare("DELETE FROM shares WHERE id = ?").bind(c.req.param("share")).run();
@@ -665,7 +675,7 @@ app.delete("/api/bases/:base/forms/:share", async c => {
 });
 
 async function loadShare(env: Env, shareId: string) {
-  const share = await env.DB.prepare("SELECT s.base_id, s.table_id, s.view_id, b.workspace_id FROM shares s JOIN bases b ON b.id = s.base_id WHERE s.id = ?")
+  const share = await env.DB.prepare("SELECT s.base_id, s.table_id, s.view_id, b.workspace_id FROM shares s JOIN bases b ON b.id = s.base_id WHERE s.id = ? AND NOT EXISTS (SELECT 1 FROM restricted_bases WHERE base_id = b.id)")
     .bind(shareId)
     .first<{ base_id: string; table_id: string; view_id: string; workspace_id: string }>();
   if (!share) throw new HttpError(404, "This form is no longer available");
@@ -674,6 +684,7 @@ async function loadShare(env: Env, shareId: string) {
   const view = schema.views.find(v => v.id === share.view_id);
   if (!view || view.type !== "form") throw new HttpError(404, "This form is no longer available");
   const fields = (view.config.form?.fields ?? [])
+    .filter(ff => ff.kind !== "text")
     .map(ff => ({ ff, f: schema.fields.find(x => x.id === ff.fieldId && x.tableId === share.table_id) }))
     .filter((x): x is { ff: typeof x.ff; f: NonNullable<typeof x.f> } => !!x.f && !COMPUTED_TYPES.has(x.f.type));
   return { share, stub, schema, view, fields };
@@ -690,11 +701,7 @@ app.get("/api/forms/:share", async c => {
     linkOptions[f.id] = q.rows.map(r => ({ id: r.id, t: String(r.cells[primary] ?? "") }));
   }
   return c.json({
-    title: view.config.form?.title ?? view.name,
-    description: view.config.form?.description ?? "",
-    submitText: view.config.form?.submitText ?? "Submit",
-    successText: view.config.form?.successText ?? "Thanks, your response was recorded.",
-    fields: fields.map(({ ff, f }) => ({ id: f.id, name: ff.label || f.name, help: ff.help ?? f.description ?? "", required: !!ff.required, type: f.type, options: f.options })),
+    ...formDefinition(view, fields),
     linkOptions,
   });
 });
@@ -737,7 +744,7 @@ app.post("/api/forms/:share/attachments", async c => {
 
 const viewShareUrl = (c: AppContext, shareId: string) => `${appOrigin(c)}/share/${shareId}`;
 
-async function sharableView(c: AppContext, need: "read" | "write") {
+async function sharableView(c: AppContext, need: "read" | "share" | "schema") {
   const a = await baseAccess(c, c.req.param("base")!, need);
   const view = (await a.stub.schema()).views.find(v => v.id === c.req.param("view"));
   if (!view || view.type === "form") throw new HttpError(404, "View not found");
@@ -751,7 +758,7 @@ app.get("/api/bases/:base/views/:view/share", async c => {
 });
 
 app.post("/api/bases/:base/views/:view/share", async c => {
-  const { a, view, shareId: existing } = await sharableView(c, "write");
+  const { a, view, shareId: existing } = await sharableView(c, "share");
   let shareId = existing;
   if (!shareId) {
     shareId = randomToken(16);
@@ -761,13 +768,13 @@ app.post("/api/bases/:base/views/:view/share", async c => {
 });
 
 app.delete("/api/bases/:base/views/:view/share", async c => {
-  const { a, view } = await sharableView(c, "write");
+  const { a, view } = await sharableView(c, "schema");
   await c.env.DB.prepare("DELETE FROM shares WHERE base_id = ? AND view_id = ?").bind(a.base.id, view.id).run();
   return c.json({ ok: true });
 });
 
 async function loadViewShare(env: Env, shareId: string) {
-  const share = await env.DB.prepare("SELECT base_id, view_id FROM shares WHERE id = ?").bind(shareId).first<{ base_id: string; view_id: string }>();
+  const share = await env.DB.prepare("SELECT base_id, view_id FROM shares WHERE id = ? AND NOT EXISTS (SELECT 1 FROM restricted_bases WHERE base_id = shares.base_id)").bind(shareId).first<{ base_id: string; view_id: string }>();
   const gone = new HttpError(404, "This link is no longer available");
   if (!share) throw gone;
   const stub = stubFor(env, share.base_id);
@@ -794,31 +801,8 @@ app.get("/api/shared/:share/files/:row/*", async c => {
   return serveFile(c, key);
 });
 
-// ---------- personal access tokens ----------
-
-app.get("/api/tokens", async c => {
-  const u = requireUser(c);
-  const { results } = await c.env.DB.prepare("SELECT id, name, created_at, last_used_at FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC").bind(u.id).all();
-  return c.json(results);
-});
-
-app.post("/api/tokens", async c => {
-  const u = requireUser(c);
-  if (c.get("via") !== "session") throw new HttpError(403, "Tokens can only be created from the app");
-  const b = await body<{ name?: string }>(c);
-  const token = "rf_" + randomToken(24);
-  const tokenId = id("tok");
-  await c.env.DB.prepare("INSERT INTO api_tokens (id, user_id, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(tokenId, u.id, String(b.name ?? "").trim() || "API token", await sha256(token), Date.now())
-    .run();
-  return c.json({ id: tokenId, token });
-});
-
-app.delete("/api/tokens/:id", async c => {
-  const u = requireUser(c);
-  await c.env.DB.prepare("DELETE FROM api_tokens WHERE id = ? AND user_id = ?").bind(c.req.param("id"), u.id).run();
-  return c.json({ ok: true });
-});
+app.route("/api", credentials);
+app.route("/api", privacy);
 
 app.route("/api", aiRoutes);
 app.route("/api", automationRoutes);
@@ -842,6 +826,7 @@ export function extendApp(h: Hosting) {
 async function cleanup(env: Env) {
   await ensureSchema(env);
   await env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(Date.now()).run();
+  await env.DB.prepare("DELETE FROM workspace_grants WHERE expires_at <= ?").bind(Date.now()).run();
   await env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(Date.now()).run();
   await recountStorage(env, Date.now());
 }

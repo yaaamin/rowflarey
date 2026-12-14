@@ -45,6 +45,8 @@ mcpRoutes.post("/", async c => {
   }
   c.set("user", auth.user);
   c.set("via", "token");
+  c.set("tokenId", auth.tokenId);
+  c.set("policy", auth.policy);
   const server = buildServer(c as AppContext);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);

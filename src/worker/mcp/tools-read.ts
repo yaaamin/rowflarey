@@ -1,7 +1,8 @@
 // Read-only MCP tools.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { baseAccess, requireUser, type AppContext } from "../access";
+import { accessibleBases, baseAccess, type AppContext } from "../access";
+import { permissionLevel } from "../../shared/permissions";
 import { fieldOf, filterIdsByFormula, loadTable, toRecord, unwrap } from "../records";
 import type { AggFn, DateBucket } from "../base/aggregate";
 import { describeTable } from "./describe";
@@ -16,13 +17,8 @@ export function registerReadTools(server: McpServer, c: AppContext) {
     "list_bases",
     { title: "List bases", description: "List the Rowflare bases you can access, with their workspace and your permission (read, edit, create).", inputSchema: {}, annotations: READ },
     guard(async () => {
-      const user = requireUser(c);
-      const { results } = await c.env.DB.prepare(
-        "SELECT b.id, b.name, w.name workspace, m.role FROM bases b JOIN members m ON m.workspace_id = b.workspace_id AND m.user_id = ? JOIN workspaces w ON w.id = b.workspace_id ORDER BY b.created_at",
-      )
-        .bind(user.id)
-        .all<{ id: string; name: string; workspace: string; role: string }>();
-      return { bases: results.map(b => ({ id: b.id, name: b.name, workspace: b.workspace, permission: b.role === "viewer" ? "read" : b.role === "owner" ? "create" : "edit" })) };
+      const bases = await accessibleBases(c);
+      return { bases: bases.map(b => ({ id: b.id, name: b.name, workspace: b.workspace, permission: permissionLevel(b.role) })) };
     }),
   );
 

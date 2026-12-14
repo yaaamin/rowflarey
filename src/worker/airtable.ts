@@ -1,7 +1,7 @@
 // Direct import from Airtable through its Web API, run as a resumable job from the base's alarm.
 // Phases: schema (tables + plain fields) -> records (pages of 100) -> links -> computed fields -> done.
 import type { Env } from "./env";
-import type { Actor, BaseStore, FieldInput } from "./base/store";
+import type { Actor, BaseStore, FieldInput, MutationResult, RowInput } from "./base/store";
 import { UserError } from "./base/store";
 import type { Attachment, FieldOptions, FieldType } from "../shared/types";
 import { COLORS } from "../shared/types";
@@ -110,7 +110,7 @@ export class AirtableImporter {
     this.store.sql.exec("UPDATE _jobs SET payload = ?, done = ?, label = coalesce(?, label) WHERE id = ?", JSON.stringify(state), state.imported, label ?? null, jobId);
   }
 
-  async step(jobId: number, state: State): Promise<{ more: boolean; schemaChanged?: boolean; finished?: { tableId?: string } }> {
+  async step(jobId: number, state: State): Promise<{ more: boolean; schemaChanged?: boolean; result?: MutationResult; finished?: { tableId?: string } }> {
     try {
       switch (state.phase) {
         case "schema":
@@ -119,17 +119,8 @@ export class AirtableImporter {
           this.save(jobId, state, "Importing records");
           return { more: true, schemaChanged: true };
         case "records": {
-          const done = await this.importPage(state);
-          if (done) {
-            state.tableIndex++;
-            state.offset = undefined;
-            if (state.tableIndex >= state.tables.length) {
-              state.phase = "links";
-              state.tableIndex = 0;
-            }
-          }
-          this.save(jobId, state, `Importing records (${state.imported})`);
-          return { more: true };
+          const result = await this.importPage(jobId, state);
+          return { more: true, result };
         }
         case "links":
           this.createLinks(state);
@@ -203,14 +194,14 @@ export class AirtableImporter {
     }
   }
 
-  private async importPage(state: State): Promise<boolean> {
+  private async importPage(jobId: number, state: State): Promise<MutationResult | undefined> {
     const t = state.tables[state.tableIndex];
     const tableId = state.tableMap[t.id];
     const q = new URLSearchParams({ pageSize: "100", returnFieldsByFieldId: "true" });
     if (state.offset) q.set("offset", state.offset);
     const page = await this.call(state.token, `/${state.atBase}/${t.id}?${q}`);
     const records: { id: string; createdTime: string; fields: Record<string, unknown> }[] = page.records ?? [];
-    const inputs = [];
+    const inputs: RowInput[] = [];
     const deferred: [number, string, unknown][] = [];
     for (const [i, rec] of records.entries()) {
       for (const f of t.fields) {
@@ -231,23 +222,28 @@ export class AirtableImporter {
       }
       inputs.push({ cells, createdAt: Date.parse(rec.createdTime) || undefined });
     }
-    if (inputs.length) {
-      const result = this.store.createRows(state.actor, tableId, inputs, { typecast: true, noTriggers: true });
-      const ids = result.changes.find(c => c.tableId === tableId)?.rows.map(r => r.id) ?? [];
-      // createRows returns rows in insertion order.
+    const result = this.store.atomic(() => {
+      const write = inputs.length ? this.store.createRows(state.actor, tableId, inputs, { typecast: true, noTriggers: true }) : undefined;
+      const ids = write?.created ?? [];
       records.forEach((rec, i) => {
         if (ids[i] !== undefined) this.store.sql.exec("INSERT OR REPLACE INTO _at_ids (at, tbl, id) VALUES (?, ?, ?)", rec.id, tableId, ids[i]);
       });
       for (const [i, field, v] of deferred) {
         if (ids[i] !== undefined) this.store.sql.exec("INSERT INTO _at_defer (tbl, id, field, val) VALUES (?, ?, ?, ?)", tableId, ids[i], field, JSON.stringify(v));
       }
-      this.store.sql.exec("UPDATE _jobs SET total = total + ? WHERE kind = 'airtable'", inputs.length);
-    }
-    state.imported += records.length;
-    state.offset = page.offset;
-    // Airtable allows 5 requests per second per base.
+      this.store.sql.exec("UPDATE _jobs SET total = total + ? WHERE id=?", inputs.length, jobId);
+      state.imported += records.length;
+      state.offset = page.offset;
+      if (!page.offset && ++state.tableIndex >= state.tables.length) {
+        state.phase = "links";
+        state.tableIndex = 0;
+      }
+      this.save(jobId, state, `Importing records (${state.imported})`);
+      return write;
+    });
+    // Do not yield for rate limiting until the page and its offset have committed.
     await new Promise(r => setTimeout(r, 220));
-    return !page.offset;
+    return result;
   }
 
   private async copyAttachments(state: State, list: { id: string; url: string; filename: string; size: number; type: string }[]): Promise<Attachment[]> {

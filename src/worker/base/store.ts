@@ -11,6 +11,8 @@ import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { Cells, Choice, Field, FieldOptions, FieldType, GroupLevel, JobInfo, LinkValue, MatchOptions, Member, Row, Schema, FilterSpec, SharedViewPage, Table, View, ViewConfig, ViewType, Dashboard, Widget } from "../../shared/types";
 import { keyedFieldIds, keyTableOf, MATCH_TYPES, matchKey, validMatches } from "../../shared/matches";
 import { allowedEdges, MAX_PATH_DEPTH, pathFieldProblem } from "../../shared/paths";
+import { BaseJobs, type BulkRequest } from "./jobs";
+import { checkRevision, migrateHistory, RecordConflict, RecordHistory, revisionColumns } from "./history";
 import { hopsTo, nodeKey, planOf, Reach, REACH_LIMITS, type PathPlan, type ReachLimits } from "./reach";
 import { COLORS, COMPUTED_TYPES, groupsByDay, isDateField, isNumberField } from "../../shared/types";
 import { coerceCell, displayCell, formulaValue, type CoerceContext } from "../../shared/cells";
@@ -27,9 +29,11 @@ import { AI_LIMITS, aiDeps, aiFieldProblem, isAiOutputType, normalizeAi, promptR
 export interface Actor {
   userId: string;
   name: string;
+  schemaWrite?: boolean;
 }
 
 export interface MutationResult {
+  sequence?: number;
   changes: { tableId: string; rows: Row[] }[];
   deleted: { tableId: string; ids: number[] }[];
   schema?: Schema;
@@ -65,6 +69,7 @@ export interface WriteInfo {
 }
 
 export interface RowInput {
+  restoreRevision?: number;
   cells?: Cells;
   id?: number;
   ord?: string;
@@ -111,6 +116,8 @@ export interface FieldInput {
 }
 
 interface RowRec {
+  revision: number;
+  versions: Record<string, number>;
   id: number;
   ord: string;
   data: Record<string, unknown>;
@@ -207,6 +214,9 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 export class BaseStore {
   readonly sql: SqlStorage;
+  readonly history: RecordHistory;
+  readonly queue: BaseJobs;
+  private inBatch = false;
   private cache?: Cache;
   /** Aggregate results by table and request; any write or schema change in the base clears it (rollups and lookups cross tables). */
   private aggCache = new Map<string, AggregateResult>();
@@ -248,6 +258,9 @@ export class BaseStore {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS _files (key TEXT PRIMARY KEY, size INTEGER NOT NULL, created_at INTEGER NOT NULL, unref_since INTEGER)`);
     // Fields with a key table k_<field id> for value matches; ready once the job filling it from existing rows is done.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS _keys (field_id TEXT PRIMARY KEY, ready INTEGER NOT NULL)`);
+    migrateHistory(storage);
+    this.history = new RecordHistory(this.sql);
+    this.queue = new BaseJobs(this);
   }
 
   // ---------- small helpers ----------
@@ -431,7 +444,38 @@ export class BaseStore {
   }
 
   jobs(): JobInfo[] {
-    return this.all<{ id: number; kind: string; label: string; done: number; total: number }>("SELECT id, kind, label, done, total FROM _jobs ORDER BY id");
+    const jobs = this.all<JobInfo & { fieldId?: string; fieldIds?: string }>(`SELECT j.id,kind,label,done,total,r.retryAt,r.error,
+      json_extract(payload,'$.fieldId') AS fieldId,json_extract(payload,'$.fieldIds') AS fieldIds
+      FROM _jobs j LEFT JOIN _job_retry r ON r.id=j.id ORDER BY j.id`);
+    return [...jobs.map(({ fieldId, fieldIds, ...job }) => {
+      const stale = new Set<string>(fieldIds ? JSON.parse(fieldIds) : fieldId ? [fieldId] : []);
+      if (!stale.size) return job;
+      // Include transitive dependents, including lookup targets in other tables.
+      let size: number;
+      do {
+        size = stale.size;
+        for (const f of this.c.fields.values()) if (this.inputsOf(f).some(id => stale.has(id))) stale.add(f.id);
+      } while (size !== stale.size);
+      return { ...job, staleFields: [...stale] };
+    }), ...this.queue.progress()];
+  }
+
+  computing() {
+    return !!this.one("SELECT 1 FROM _jobs WHERE kind <> 'airtable' LIMIT 1");
+  }
+
+  bulkSelection({ tableId, filters, cells }: BulkRequest) {
+    if (this.hasJobs()) throw new UserError("Wait for background computations before selecting records");
+    if (this.one("SELECT 1 FROM _bulk_jobs WHERE status='queued' LIMIT 1 OFFSET 3")) throw new UserError("At most four bulk updates can run in a base");
+    const { phys } = this.table(tableId);
+    const fields = this.fieldMap(tableId);
+    const keys = Object.keys(cells);
+    if (!keys.length || keys.some(id => !fields.has(id) || COMPUTED_TYPES.has(fields.get(id)!.type))) throw new UserError("Choose writable fields in this table");
+    const ctx = this.filterCtx();
+    // Ordinary queries ignore unfinished filters. A bulk write must never widen its selection.
+    const parts = filters.conditions.map(c => filterSql({ conjunction: "and", conditions: [c] }, fields, ctx));
+    if (!parts.length || parts.some(p => !p)) throw new UserError("Complete every filter before updating records");
+    return { phys, where: { sql: parts.map(p => p!.sql).join(filters.conjunction === "or" ? " OR " : " AND "), params: parts.flatMap(p => p!.params) } };
   }
 
   setMembers(members: Member[]) {
@@ -452,7 +496,7 @@ export class BaseStore {
       const v = r.data[f.id];
       if (v !== undefined && v !== null) cells[f.id] = v;
     }
-    return { id: r.id, ord: r.ord, createdAt: r.created_at, updatedAt: r.updated_at, createdBy: r.created_by, updatedBy: r.updated_by, cells };
+    return { id: r.id, revision: r.revision, ord: r.ord, createdAt: r.created_at, updatedAt: r.updated_at, createdBy: r.created_by, updatedBy: r.updated_by, cells };
   }
 
   /** Adds AI cell states to rows of tables with AI fields. */
@@ -470,6 +514,8 @@ export class BaseStore {
     return {
       id: r.id as number,
       ord: r.ord as string,
+      revision: Number(r.revision),
+      versions: JSON.parse(String(r.versions ?? "{}")),
       data: JSON.parse(r.data as string),
       created_at: r.created_at as number,
       updated_at: r.updated_at as number,
@@ -915,6 +961,7 @@ export class BaseStore {
   }
 
   exportCsv(tableId: string, viewId?: string): string {
+    if (this.hasJobs() || this.queue.hasBulk()) throw new UserError("Export unavailable until background updates finish");
     const view = viewId ? this.view(viewId) : undefined;
     const hidden = new Set(view?.config.hidden ?? []);
     const fields = this.orderedFields(tableId, view).filter(f => !hidden.has(f.id));
@@ -1017,9 +1064,12 @@ export class BaseStore {
     return displayCell(f, this.cellRaw(f, r), { userName: this.userName }).slice(0, 200);
   }
 
-  private coerceCtx(tx: Tx, typecast: boolean): CoerceContext {
+  private coerceCtx(tx: Tx, typecast: boolean, schemaWrite = true): CoerceContext {
     return {
       typecast,
+      beforeNewChoice: () => {
+        if (!schemaWrite) throw new UserError("Creator access is required to add a select option");
+      },
       onNewChoice: (field, _choice: Choice) => {
         this.sql.exec("UPDATE _fields SET options = ? WHERE id = ?", JSON.stringify(field.options), field.id);
         tx.schemaDirty = true;
@@ -1063,7 +1113,7 @@ export class BaseStore {
     const ts = now();
     const ord = opts.ord ?? generateKeyBetween(this.maxOrd(tableId), null);
     const createdAt = opts.createdAt ?? ts;
-    const createdBy = opts.createdBy ?? actor?.userId ?? null;
+    const createdBy = opts.createdBy === undefined ? actor?.userId ?? null : opts.createdBy;
     let id: number;
     if (opts.id !== undefined) {
       if (this.one(`SELECT 1 x FROM ${t.phys} WHERE id = ?`, opts.id)) throw new UserError(`Record ${opts.id} already exists`);
@@ -1072,7 +1122,7 @@ export class BaseStore {
     } else {
       id = this.one<{ id: number }>(`INSERT INTO ${t.phys} (ord, data, created_at, updated_at, created_by, updated_by) VALUES (?, '{}', ?, ?, ?, ?) RETURNING id`, ord, createdAt, ts, createdBy, actor?.userId ?? null)!.id;
     }
-    const rec: RowRec = { id, ord, data: {}, created_at: createdAt, updated_at: ts, created_by: createdBy, updated_by: actor?.userId ?? null, dirty: true, touched: true };
+    const rec: RowRec = { id, ord, revision: 0, versions: {}, data: {}, created_at: createdAt, updated_at: ts, created_by: createdBy, updated_by: actor?.userId ?? null, dirty: true, touched: true };
     tx.rows.set(this.key(tableId, id), rec);
     for (const [fid, v] of Object.entries(data)) if (v !== undefined) rec.data[fid] = v;
     this.markChanged(tx, tableId, id, "__new");
@@ -1238,6 +1288,7 @@ export class BaseStore {
   private flush(tx: Tx, actor: Actor | undefined): MutationResult {
     const ts = now();
     const out: MutationResult = { changes: [], deleted: [] };
+    const seq = this.history.head + 1;
     const byTable = new Map<string, RowRec[]>();
     const fieldSets = new Map<string, Set<string>>();
     for (const [k, r] of tx.rows) {
@@ -1248,10 +1299,8 @@ export class BaseStore {
       if (r.touched) {
         r.updated_at = r.isNew ? r.updated_at : ts;
         r.updated_by = actor?.userId ?? r.updated_by;
-        this.sql.exec(`UPDATE ${t.phys} SET data = ?, updated_at = ?, updated_by = ? WHERE id = ?`, JSON.stringify(r.data), r.updated_at, r.updated_by, r.id);
-      } else {
-        this.sql.exec(`UPDATE ${t.phys} SET data = ? WHERE id = ?`, JSON.stringify(r.data), r.id);
       }
+      this.history.save(t.phys, r, tx.fields.get(k), seq);
       r.dirty = false;
       const changed = (fieldSets.get(tableId) ?? fieldSets.set(tableId, new Set()).get(tableId)!);
       if (!r.orig) changed.add("__new");
@@ -1269,6 +1318,10 @@ export class BaseStore {
     if (tx.schemaDirty) {
       this.bumpVersion();
       out.schema = this.schema();
+    }
+    if (byTable.size || tx.deleted.size) {
+      this.history.append(seq, [...byTable.keys(), ...tx.deleted.keys(), ...this.pathTablesAffected(out)]);
+      out.sequence = seq;
     }
     this.maxOrdCache.clear();
     return out;
@@ -1310,10 +1363,25 @@ export class BaseStore {
     }
   }
 
+  /** Include a job cursor or automation checkpoint in the same synchronous record transaction. */
+  atomic<T>(fn: () => T): T {
+    if (this.inBatch) return fn();
+    this.inBatch = true;
+    try {
+      return this.storage.transactionSync(fn);
+    } catch (error) {
+      this.maxOrdCache.clear();
+      this.invalidate();
+      throw error;
+    } finally {
+      this.inBatch = false;
+    }
+  }
+
   private run(actor: Actor | undefined, fn: (tx: Tx) => void): MutationResult {
     let out!: MutationResult;
     let direct = false;
-    this.storage.transactionSync(() => {
+    this.atomic(() => {
       const tx = new Tx();
       fn(tx);
       this.propagate(tx);
@@ -1367,28 +1435,41 @@ export class BaseStore {
           }
         }
       }
-      const need = inputs.filter(i => !i.ord).length;
+      const rows = inputs.map(input => {
+        if (input.id === undefined) return input;
+        if (!Number.isSafeInteger(input.restoreRevision)) throw new RecordConflict(tableId, input.id, null);
+        return this.history.restore(tableId, input.id, input.restoreRevision!);
+      });
+      const need = rows.filter(i => !i.ord).length;
       const keys = need ? generateNKeysBetween(lo, hi, need) : [];
       let k = 0;
-      const ctx = this.coerceCtx(tx, opts.typecast ?? false);
-      for (const input of inputs) {
+      const ctx = this.coerceCtx(tx, opts.typecast ?? false, actor.schemaWrite);
+      const restored: { rec: RowRec; cells: Cells }[] = [];
+      for (const input of rows) {
         const id = this.insertRow(tx, tableId, {}, actor, { id: input.id, ord: input.ord ?? keys[k++], createdAt: input.createdAt, createdBy: input.createdBy });
         created.push(id);
         const rec = tx.rows.get(this.key(tableId, id))!;
         rec.isNew = true;
-        if (input.cells) this.applyCells(tx, tableId, rec, input.cells, ctx);
+        if (!input.cells) continue;
+        if (input.id !== undefined) restored.push({ rec, cells: input.cells });
+        else this.applyCells(tx, tableId, rec, input.cells, ctx);
       }
+      // A link may target a later record in the same restore request.
+      for (const { rec, cells } of restored) this.applyCells(tx, tableId, rec, cells, ctx);
     });
     out.created = created;
     return out;
   }
 
-  updateRows(actor: Actor, tableId: string, updates: { id: number; cells: Cells }[], opts: { typecast?: boolean; noTriggers?: boolean } = {}): MutationResult {
+  updateRows(actor: Actor, tableId: string, updates: { id: number; cells: Cells; revision?: number }[], opts: { typecast?: boolean; noTriggers?: boolean } = {}): MutationResult {
     this.table(tableId);
     return this.run(actor, tx => {
       tx.noTriggers = !!opts.noTriggers;
       this.prefetch(tx, tableId, updates.map(u => u.id));
-      const ctx = this.coerceCtx(tx, opts.typecast ?? false);
+      for (const u of updates) {
+        if (u.revision !== undefined) checkRevision(tableId, u.id, this.load(tx, tableId, u.id), u.revision, Object.keys(u.cells));
+      }
+      const ctx = this.coerceCtx(tx, opts.typecast ?? false, actor.schemaWrite);
       for (const u of updates) {
         const rec = this.load(tx, tableId, u.id);
         if (!rec) continue;
@@ -1397,7 +1478,7 @@ export class BaseStore {
     });
   }
 
-  moveRow(actor: Actor, tableId: string, id: number, afterId: number | null, beforeId: number | null): MutationResult {
+  moveRow(actor: Actor, tableId: string, id: number, afterId: number | null, beforeId: number | null, revision?: number): MutationResult {
     const t = this.table(tableId);
     const ordOf = (rid: number | null) => (rid === null ? null : this.one<{ ord: string }>(`SELECT ord FROM ${t.phys} WHERE id = ?`, rid)?.ord ?? null);
     let lo = ordOf(afterId), hi = ordOf(beforeId);
@@ -1407,6 +1488,7 @@ export class BaseStore {
     const ord = generateKeyBetween(lo, hi);
     return this.run(actor, tx => {
       const rec = this.load(tx, tableId, id);
+      if (revision !== undefined) checkRevision(tableId, id, rec, revision);
       if (!rec) throw new UserError("Record not found");
       this.sql.exec(`UPDATE ${t.phys} SET ord = ? WHERE id = ?`, ord, id);
       rec.ord = ord;
@@ -1417,17 +1499,23 @@ export class BaseStore {
     });
   }
 
-  deleteRows(actor: Actor, tableId: string, ids: number[]): MutationResult {
+  deleteRows(actor: Actor, tableId: string, ids: number[], revisions?: Record<number, number>): MutationResult {
     const t = this.table(tableId);
     return this.run(actor, tx => {
       this.prefetch(tx, tableId, ids);
       const links = this.fieldsOf(tableId).filter(f => f.type === "link");
+      const attachments = this.fieldsOf(tableId).filter(f => f.type === "attachment").map(f => f.id);
       const gone: number[] = [];
-      for (const id of ids) {
+      for (const id of new Set(ids)) {
         const rec = this.load(tx, tableId, id);
+        if (revisions) checkRevision(tableId, id, rec, revisions[id]);
         if (!rec) continue;
-        for (const f of links) this.setLinks(tx, tableId, rec, f, []);
+        this.history.archive(tableId, rec, attachments);
         gone.push(id);
+      }
+      for (const id of gone) {
+        const rec = this.load(tx, tableId, id)!;
+        for (const f of links) this.setLinks(tx, tableId, rec, f, []);
       }
       for (let i = 0; i < gone.length; i += 100) {
         const chunk = gone.slice(i, i + 100);
@@ -1459,7 +1547,7 @@ export class BaseStore {
     const last = this.one<{ o: string | null }>("SELECT max(ord) o FROM _tables")?.o ?? null;
     let result!: MutationResult;
     this.storage.transactionSync(() => {
-      this.sql.exec(`CREATE TABLE ${phys} (id INTEGER PRIMARY KEY AUTOINCREMENT, ord TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, created_by TEXT, updated_by TEXT)`);
+      this.sql.exec(`CREATE TABLE ${phys} (id INTEGER PRIMARY KEY AUTOINCREMENT, ord TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, created_by TEXT, updated_by TEXT, ${revisionColumns})`);
       this.sql.exec(`CREATE INDEX ${phys}_ord ON ${phys} (ord)`);
       const fieldInputs: FieldInput[] = input.fields?.length
         ? input.fields
@@ -1584,8 +1672,9 @@ export class BaseStore {
       bytes += known ? known.size : Math.min(Math.max(0, cellSize || 0), MAX_FILE_BYTES);
     }
     const sweep: string[] = [];
+    const protectedFiles = this.history.protectedFiles(now);
     for (const f of files.values()) {
-      if (referenced.has(f.key)) {
+      if (referenced.has(f.key) || protectedFiles.has(f.key)) {
         if (f.unref_since !== null) this.sql.exec("UPDATE _files SET unref_since = NULL WHERE key = ?", f.key);
         continue;
       }
@@ -1714,6 +1803,7 @@ export class BaseStore {
       const target = options.targetFieldId ? this.c.fields.get(options.targetFieldId) : undefined;
       if (!target || target.tableId !== link.options.linkedTableId) throw new UserError("Choose a field from the linked table");
       if (target.type === "pathLookup") throw new UserError("Path lookups cannot be looked up or rolled up");
+      this.checkDependencies(selfId, [link.id, target.id]);
       if (type === "rollup") options.resultType = rollupResultType(options.fn ?? "sum", target);
       else options.resultType = "array";
     }
@@ -1725,21 +1815,7 @@ export class BaseStore {
         if (!comp.ast) throw new UserError("Formula is empty");
         options.formula = comp.stored;
         options.resultType = comp.resultType;
-        // Reject cycles through other formulas.
-        const seen = new Set<string>();
-        const walk = (ids: string[]) => {
-          for (const id of ids) {
-            if (id === selfId) throw new UserError("Formula refers to itself");
-            if (seen.has(id)) continue;
-            seen.add(id);
-            const c = this.c.compiled.get(id);
-            if (c) walk(c.deps);
-            // An AI field in the chain re-queues when its inputs change, so it closes a loop too.
-            const ai = this.c.fields.get(id);
-            if (ai?.options.ai) walk(aiDeps(ai));
-          }
-        };
-        walk(comp.deps);
+        this.checkDependencies(selfId, comp.deps);
       } catch (e) {
         if (e instanceof FormulaError) throw new UserError(e.message);
         throw e;
@@ -1787,6 +1863,27 @@ export class BaseStore {
     if (f.type === "formula") return this.c.compiled.get(f.id)?.deps ?? [];
     if (f.type === "lookup" || f.type === "rollup") return [f.options.linkFieldId, f.options.targetFieldId].filter((x): x is string => !!x);
     return [];
+  }
+
+  private checkDependencies(selfId: string, inputs: string[]) {
+    const pending = [...inputs];
+    const seen = new Set<string>();
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (id === selfId) throw new UserError("Formula refers to itself through a computed field");
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const field = this.maybeField(id);
+      if (field) pending.push(...this.inputsOf(field));
+    }
+  }
+
+  aiInputsCurrent(field: Field, row: Row): boolean {
+    if (this.computing() || this.maybeField(field.id) !== field) return false;
+    const rec = this.load(new Tx(), field.tableId, row.id);
+    if (!rec || row.revision === undefined || row.revision < (rec.versions.birth ?? 0)) return false;
+    const revision = row.revision;
+    return [field.id, ...aiDeps(field)].every(id => (rec.versions[id] ?? 0) <= revision);
   }
 
   aiFields(tableId: string): Field[] {
@@ -2170,7 +2267,7 @@ export class BaseStore {
   private keysJobStep(jobId: number, p: { tableId: string; fieldId: string; cursor: number }): { result?: MutationResult; finished?: { tableId?: string }; more: boolean } {
     const kt = keyTableOf(p.fieldId);
     const rows = this.all<{ id: number; v: string | null }>(`SELECT id, json_extract(data, '$.${p.fieldId}') v FROM ${this.table(p.tableId).phys} WHERE id > ? ORDER BY id LIMIT ?`, p.cursor, JOB_BATCH);
-    this.storage.transactionSync(() => {
+    this.atomic(() => {
       for (const r of rows) {
         this.sql.exec(`DELETE FROM ${kt} WHERE id = ?`, r.id);
         const v = matchKey(r.v);
@@ -2203,15 +2300,28 @@ export class BaseStore {
     let guard = 0;
     while (guard++ < 50) {
       const job = this.one<{ id: number; total: number; kind: string }>("SELECT id, total, kind FROM _jobs ORDER BY id LIMIT 1");
-      if (!job || job.kind === "airtable" || job.total > INLINE_JOB_ROWS) return;
-      this.runJobStep();
+      if (!job || job.kind === "airtable" || job.total > INLINE_JOB_ROWS || !this.peekJob()) return;
+      try {
+        this.runJobStep();
+      } catch {
+        this.queue.failed(job.id);
+        return;
+      }
     }
   }
 
   /** Runs one batch of the oldest job. Returns rows changed, so the caller can broadcast. */
   runJobStep(): { result?: MutationResult; finished?: { tableId?: string }; more: boolean } {
-    const job = this.one<{ id: number; kind: string; payload: string; done: number }>("SELECT id, kind, payload, done FROM _jobs ORDER BY id LIMIT 1");
+    const job = this.peekJob();
     if (!job || job.kind === "airtable") return { more: !!job };
+    return this.atomic(() => {
+      const result = this.maintenanceStep(job);
+      this.queue.retry(job.id);
+      return result;
+    });
+  }
+
+  private maintenanceStep(job: { id: number; kind: string; payload: string }) {
     const p = JSON.parse(job.payload) as { tableId: string; fieldIds?: string[]; fieldId?: string; from?: Field; cursor: number };
     if (!this.c.tables.has(p.tableId)) {
       this.sql.exec("DELETE FROM _jobs WHERE id = ?", job.id);
@@ -2263,7 +2373,8 @@ export class BaseStore {
   }
 
   peekJob(): { id: number; kind: string; payload: string } | undefined {
-    return this.one("SELECT id, kind, payload FROM _jobs ORDER BY id LIMIT 1");
+    return this.one(`SELECT j.id,kind,payload FROM _jobs j LEFT JOIN _job_retry r ON j.id=r.id
+      WHERE j.id=(SELECT min(id) FROM _jobs) AND (r.id IS NULL OR r.retryAt<=?)`, now());
   }
 
   private convertBatch(tx: Tx, tableId: string, ids: number[], from: Field, fieldId: string) {

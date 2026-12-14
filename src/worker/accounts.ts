@@ -22,10 +22,10 @@ export async function createWorkspace(env: Env, userId: string, name: string): P
 }
 
 /** Pushes the member list into each base so user fields can show names. */
-export async function syncMembers(env: Env, wsId: string) {
+export async function syncMembers(env: Env, wsId: string, invalidateUserId?: string) {
   const members = await workspaceMembers(env, wsId);
   const { results } = await env.DB.prepare("SELECT id FROM bases WHERE workspace_id = ?").bind(wsId).all<{ id: string }>();
-  await Promise.all(results.map(b => env.BASE.get(env.BASE.idFromName(b.id)).setMembers(members)));
+  await Promise.all(results.map(b => env.BASE.get(env.BASE.idFromName(b.id)).setMembers(members, invalidateUserId)));
 }
 
 /** Refuses an invite that does not exist or has expired, before anything is written. */
@@ -103,6 +103,7 @@ export async function signInProvenEmail(env: Env, a: { email: string; name?: str
       if (!row || !(err instanceof DuplicateAccount || err instanceof HttpError && err.status === 403)) throw err;
     }
   }
+  if (await env.DB.prepare("SELECT 1 FROM suspended_accounts WHERE user_id = ?").bind(row.id).first()) throw new HttpError(403, "Account suspended");
   if (a.invite) await acceptInvite(env, a.invite, row.id);
   await env.DB.prepare("UPDATE users SET email_verified_at = coalesce(email_verified_at, ?) WHERE id = ?").bind(Date.now(), row.id).run();
   return { userId: row.id, created: false };

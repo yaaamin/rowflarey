@@ -158,7 +158,26 @@ export interface SortSpec {
   dir: "asc" | "desc";
 }
 
+export interface FormAppearance {
+  layout?: "classic" | "steps";
+  hideBranding?: boolean;
+  companyName?: string;
+  logo?: string;
+  accent?: string;
+}
+
+export interface FormTextBlock {
+  kind: "text";
+  id: string;
+  heading: string;
+  body: string;
+  fieldId?: never;
+}
+
+export type FormItem = FormFieldConfig | FormTextBlock;
+
 export interface FormFieldConfig {
+  kind?: "field";
   fieldId: string;
   required?: boolean;
   label?: string;
@@ -174,7 +193,7 @@ export interface ViewConfig {
   rowHeight?: "short" | "medium" | "tall";
   groupFieldId?: string; // kanban
   coverFieldId?: string; // kanban
-  form?: { title?: string; description?: string; fields?: FormFieldConfig[]; submitText?: string; successText?: string; shareId?: string };
+  form?: FormAppearance & { title?: string; description?: string; fields?: FormItem[]; submitText?: string; successText?: string; shareId?: string };
   dateFieldId?: string; // calendar, timeline: start date
   endDateFieldId?: string; // calendar, timeline: optional end date
   durationFieldId?: string; // timeline: number of days, used without an end date
@@ -282,13 +301,18 @@ export interface Schema {
   fields: Field[];
   views: View[];
   dashboards: Dashboard[];
-  /** Automations with a button trigger; definitions themselves are only sent to editors. */
+  /** Automations with a button trigger; definitions require automation access. */
   buttons?: ButtonInfo[];
   jobs: JobInfo[];
 }
 
 export interface JobInfo {
   id: number;
+  staleFields?: string[];
+  retryAt?: number | null;
+  error?: string | null;
+  skipped?: number;
+  conflicts?: number;
   kind: string;
   label: string;
   done: number;
@@ -298,6 +322,8 @@ export interface JobInfo {
 export type Cells = Record<string, unknown>;
 
 export interface Row {
+  /** Present on stored records. Synthetic rows need no concurrency token. */
+  revision?: number;
   id: number;
   ord: string;
   createdAt: number;
@@ -338,10 +364,12 @@ export interface Member {
   role: Role;
 }
 
-export type Role = "owner" | "editor" | "viewer";
+export type Role = "owner" | "admin" | "creator" | "editor" | "viewer";
 
 /** Messages pushed from the Base Durable Object to clients over WebSocket. */
 export type ServerMessage =
+  | { type: "sync"; seq: number; reset: boolean; tables: string[]; authorityChanged: boolean; schema?: Schema }
+  | { type: "checkpoint"; seq: number }
   | { type: "rows"; tableId: string; rows: Row[]; by?: string; clientId?: string }
   | { type: "deleted"; tableId: string; ids: number[]; by?: string; clientId?: string }
   | { type: "schema"; schema: Schema; clientId?: string }

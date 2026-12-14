@@ -1,18 +1,18 @@
 // Form builder: pick fields, edit labels and texts, preview the form and manage its public link.
 import { useEffect, useMemo, useState } from "react";
-import type { Field, FormFieldConfig, View, ViewConfig } from "../../shared/types";
+import type { Field, FormFieldConfig, FormItem, FormTextBlock, View, ViewConfig } from "../../shared/types";
 import { COMPUTED_TYPES } from "../../shared/types";
 import { del, post } from "../api";
 import { toast, toastError } from "../toast";
-import { Button, confirmDialog, copyText, Icon, Spinner } from "../ui";
+import { Button, confirmDialog, copyText, Icon, Modal, Spinner } from "../ui";
+import { formDefinition } from "../../shared/forms";
+import { FormResponse } from "../pages/PublicForm";
+import { FormSettings } from "./FormSettings";
 import { type BaseClient, useBase } from "./client";
 import { type EditorContext, FieldValueEditor } from "./editors";
 import "./views.css";
 
 type FormConfig = NonNullable<ViewConfig["form"]>;
-
-const DEFAULT_SUBMIT = "Submit";
-const DEFAULT_SUCCESS = "Thanks, your response was recorded.";
 
 /** Text input that keeps its own draft while focused so remote echoes never clobber typing. */
 function DraftInput({ value, onChange, multiline, className, ...rest }: {
@@ -46,26 +46,38 @@ function DraftInput({ value, onChange, multiline, className, ...rest }: {
 export default function FormView({ client, view: viewProp }: { client: BaseClient; view: View }) {
   useBase(client);
   const view = client.view(viewProp.id) ?? viewProp;
-  const ro = !client.writable;
+  const ro = !client.canEditSchema;
   const form: FormConfig = view.config.form ?? {};
   const [preview, setPreview] = useState<Record<string, unknown>>({});
   const [shareBusy, setShareBusy] = useState(false);
+  const [dialog, setDialog] = useState<"settings" | "preview" | "share" | null>(null);
+  const close = () => setDialog(null);
 
   const available = client.orderedFields(view).filter(f => !COMPUTED_TYPES.has(f.type) && f.type !== "user");
   const byId = new Map(available.map(f => [f.id, f]));
-  const items = (form.fields ?? []).filter(ff => byId.has(ff.fieldId));
-  const included = new Set(items.map(ff => ff.fieldId));
+  const keep = (item: FormItem) => item.kind === "text" || byId.has(item.fieldId);
+  const items = (form.fields ?? []).filter(keep);
+  const questions = items.filter(item => item.kind !== "text");
+  const included = new Set(questions.map(ff => ff.fieldId));
 
-  const ctx: EditorContext = useMemo(() => ({ members: client.members, searchLinked: (t, q) => client.searchRecords(t, q) }), [client]);
+  const definition = formDefinition(view, questions.map(ff => ({ ff, f: byId.get(ff.fieldId)! })));
+  const ctx = useMemo<EditorContext>(() => ({
+    members: client.members, noPreview: true, noCreate: true,
+    searchLinked: (t, q) => client.searchRecords(t, q),
+    // Preview attachments stay local, even for forms that already have a public link.
+    upload: async file => ({ id: crypto.randomUUID(), key: "", type: file.type, size: file.size, name: file.name }),
+  }), [client]);
 
   const save = (patch: Partial<FormConfig>, delay = 400) => {
     const current = client.view(view.id)?.config.form ?? {};
-    const fields = (patch.fields ?? current.fields ?? []).filter(ff => byId.has(ff.fieldId));
+    const fields = (patch.fields ?? current.fields ?? []).filter(keep);
     client.updateViewConfig(view.id, { form: { ...current, ...patch, fields } }, delay);
   };
-  const setItems = (next: FormFieldConfig[]) => save({ fields: next }, 0);
+  const setItems = (next: FormItem[]) => save({ fields: next }, 0);
+  const patchText = (id: string, patch: Partial<Pick<FormTextBlock, "heading" | "body">>) =>
+    save({ fields: items.map(item => item.kind === "text" && item.id === id ? { ...item, ...patch } : item) });
   const patchItem = (fieldId: string, patch: Partial<FormFieldConfig>, delay = 400) =>
-    save({ fields: items.map(ff => (ff.fieldId === fieldId ? { ...ff, ...patch } : ff)) }, delay);
+    save({ fields: items.map(ff => (ff.kind !== "text" && ff.fieldId === fieldId ? { ...ff, ...patch } : ff)) }, delay);
   const toggle = (f: Field) => setItems(included.has(f.id) ? items.filter(ff => ff.fieldId !== f.id) : [...items, { fieldId: f.id }]);
   const move = (i: number, d: number) => {
     const next = [...items];
@@ -73,6 +85,18 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
     next.splice(i + d, 0, it!);
     setItems(next);
   };
+
+  const itemTools = (i: number, name: string) => <>
+    <button className="icon-btn" disabled={ro || i === 0} onClick={() => move(i, -1)} aria-label="Move up">
+      <Icon name="chevron" size={15} className="fv-up" />
+    </button>
+    <button className="icon-btn" disabled={ro || i === items.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
+      <Icon name="chevron" size={15} />
+    </button>
+    <button className="icon-btn" disabled={ro} onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label={`Remove ${name}`}>
+      <Icon name="x" size={15} />
+    </button>
+  </>;
 
   const shareUrl = form.shareId ? `${location.origin}/form/${form.shareId}` : "";
   const createLink = async () => {
@@ -109,7 +133,7 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
             <Button small variant="ghost" disabled={ro || included.size === available.length} onClick={() => setItems([...items, ...available.filter(f => !included.has(f.id)).map(f => ({ fieldId: f.id }))])}>
               Add all
             </Button>
-            <Button small variant="ghost" disabled={ro || !items.length} onClick={() => setItems([])}>
+            <Button small variant="ghost" disabled={ro || !included.size} onClick={() => setItems(items.filter(item => item.kind === "text"))}>
               Clear
             </Button>
           </div>
@@ -129,12 +153,26 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
 
       <div className="fv-main">
         <div className="fv-wrap">
-          <section className="card fv-share">
+          <div className="row fv-toolbar">
+            <span className="muted small grow">{definition.layout === "steps" ? "One question at a time" : "All questions"}</span>
+            <Button small icon="settings" disabled={ro} onClick={() => setDialog("settings")}>Form settings</Button>
+            <Button small icon="eye" onClick={() => setDialog("preview")}>Preview</Button>
+            <Button small icon="link" variant="primary" onClick={() => setDialog("share")}>Share</Button>
+          </div>
+          {dialog === "settings" && !ro && <FormSettings form={form} onClose={close} onSave={patch => { save(patch, 0); close(); }} />}
+          {dialog === "preview" && <Modal title="Form preview" onClose={close} width={680}>
+            <div className="fv-response">
+              <div className="muted small">Preview only. Answers and files will not be saved.</div>
+              <FormResponse form={definition} context={() => ctx} />
+            </div>
+          </Modal>}
+          {dialog === "share" && <Modal title="Share form" onClose={close}>
+          <section className="fv-share">
             <div className="fv-share-head">
               <Icon name="link" />
               <div className="grow">
                 <div className="fv-share-title">Public link</div>
-                <div className="muted small">{form.shareId ? "Anyone with this link can submit a response." : "Create a link so anyone can fill in this form, no account needed."}</div>
+                <div className="muted small">{client.info.restricted ? "Public links are paused while this base is restricted." : form.shareId ? "Anyone with this link can submit a response." : "Create a link so anyone can fill in this form, no account needed."}</div>
               </div>
               {shareBusy && <Spinner size={14} />}
             </div>
@@ -148,12 +186,17 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
                 </div>
               </div>
             ) : (
-              <Button variant="primary" icon="link" disabled={ro || shareBusy} onClick={createLink}>Create share link</Button>
+              <Button variant="primary" icon="link" disabled={ro || shareBusy || client.info.restricted} onClick={createLink}>Create share link</Button>
             )}
           </section>
+          </Modal>}
 
           <section className="card fv-card">
-            <div className="fv-accent" />
+            <div className="fv-accent" style={{ backgroundColor: definition.accent }} />
+            {(definition.logo || definition.companyName) && <div className="pf-brand">
+              {definition.logo && <img src={definition.logo} alt="Company logo" />}
+              {definition.companyName}
+            </div>}
             <div className="fv-card-head">
               <DraftInput className="fv-title" value={form.title ?? view.name} placeholder="Form title" disabled={ro} aria-label="Form title" onChange={v => save({ title: v || undefined })} />
               <DraftInput className="fv-desc" multiline value={form.description ?? ""} placeholder="Add a description (optional)" disabled={ro} aria-label="Form description" onChange={v => save({ description: v })} />
@@ -167,6 +210,16 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
             )}
 
             {items.map((ff, i) => {
+              if (ff.kind === "text") return (
+                <div key={ff.id} className="fv-field fv-text-block">
+                  <div className="fv-field-head">
+                    <Icon name="text" size={14} className="muted" />
+                    <DraftInput className="fv-label" value={ff.heading} placeholder="Section heading" disabled={ro} aria-label="Text block heading" onChange={heading => patchText(ff.id, { heading })} />
+                    <div className="fv-field-tools">{itemTools(i, "text block")}</div>
+                  </div>
+                  <DraftInput className="fv-help" multiline value={ff.body} placeholder="Add instructions or context for the next questions" disabled={ro} aria-label="Text block body" onChange={body => patchText(ff.id, { body })} />
+                </div>
+              );
               const f = byId.get(ff.fieldId)!;
               return (
                 <div key={ff.fieldId} className="fv-field">
@@ -179,15 +232,7 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
                         <input type="checkbox" checked={!!ff.required} disabled={ro} onChange={e => patchItem(f.id, { required: e.target.checked || undefined }, 0)} />
                         Required
                       </label>
-                      <button className="icon-btn" disabled={ro || i === 0} onClick={() => move(i, -1)} aria-label="Move up">
-                        <Icon name="chevron" size={15} className="fv-up" />
-                      </button>
-                      <button className="icon-btn" disabled={ro || i === items.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
-                        <Icon name="chevron" size={15} />
-                      </button>
-                      <button className="icon-btn" disabled={ro} onClick={() => setItems(items.filter(x => x.fieldId !== f.id))} aria-label={`Remove ${f.name}`}>
-                        <Icon name="x" size={15} />
-                      </button>
+                      {itemTools(i, f.name)}
                     </div>
                   </div>
                   <DraftInput className="fv-help" value={ff.help ?? ""} placeholder={f.description || "Help text (optional)"} disabled={ro} aria-label={`Help text for ${f.name}`} onChange={v => patchItem(f.id, { help: v || undefined })} />
@@ -197,14 +242,9 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
                 </div>
               );
             })}
-
-            <div className="fv-foot">
-              <div className="fv-submit">
-                <DraftInput className="fv-submit-input" value={form.submitText ?? DEFAULT_SUBMIT} placeholder={DEFAULT_SUBMIT} disabled={ro} aria-label="Submit button text" onChange={v => save({ submitText: v || undefined })} />
-              </div>
-              <label className="field-label">Message shown after submitting</label>
-              <DraftInput className="input" value={form.successText ?? DEFAULT_SUCCESS} placeholder={DEFAULT_SUCCESS} disabled={ro} aria-label="Success message" onChange={v => save({ successText: v || undefined })} />
-            </div>
+            {!ro && <div className="fv-add-text">
+              <Button small icon="text" onClick={() => setItems([...items, { kind: "text", id: crypto.randomUUID(), heading: "", body: "" }])}>Add text block</Button>
+            </div>}
           </section>
           <p className="muted small fv-note">Values entered in this preview are not saved.</p>
         </div>

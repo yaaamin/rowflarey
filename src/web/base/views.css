@@ -79,7 +79,22 @@
 .fv-switch:disabled { opacity: 0.5; cursor: default; }
 .fv-main { flex: 1; min-width: 0; overflow-y: auto; padding: 24px 16px 48px; }
 .fv-wrap { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-.fv-share { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.fv-toolbar, .fv-logo-row { flex-wrap: wrap; }
+.fv-toolbar > span { flex-basis: 130px; }
+.fv-response { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.fv-settings, .fv-settings fieldset { display: grid; gap: 14px; min-width: 0; }
+.fv-settings fieldset { margin: 0; padding: 0 0 18px; border: 0; border-bottom: 1px solid var(--line); }
+.fv-settings fieldset:last-child { padding-bottom: 0; border: 0; }
+.fv-settings legend { padding: 0; margin-bottom: 10px; font-weight: 650; font-size: 15px; }
+.fv-settings .input { display: block; width: 100%; margin-top: 5px; }
+.fv-settings input[type=color] { width: 42px; height: 28px; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.fv-layouts { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+.fv-layouts label { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.fv-layouts label.selected { background: var(--accent-bg); border-color: var(--accent); }
+.fv-layouts input { margin: 3px 0; accent-color: var(--accent); }
+.fv-layouts .small { display: block; margin-top: 4px; }
+.fv-logo-row img { max-width: 108px; max-height: 48px; object-fit: contain; }
+.fv-share { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .fv-share-head { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
 .fv-share-head > .icon { margin-top: 2px; color: var(--accent-ink); }
 .fv-share-title { font-weight: 600; }
@@ -89,7 +104,7 @@
 .fv-card { overflow: hidden; box-shadow: 0 1px 2px rgba(29, 27, 25, 0.04); }
 .fv-accent { height: 6px; background: var(--accent); }
 .fv-card-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
-.fv-title, .fv-desc, .fv-label, .fv-help, .fv-submit-input { width: 100%; border: 1px solid transparent; background: transparent; border-radius: 6px; outline: none; padding: 4px 6px; margin-left: -6px; transition: border-color 0.12s, background 0.12s; }
+.fv-title, .fv-desc, .fv-label, .fv-help { width: 100%; border: 1px solid transparent; background: transparent; border-radius: 6px; outline: none; padding: 4px 6px; margin-left: -6px; transition: border-color 0.12s, background 0.12s; }
 .fv-title:hover:not(:disabled), .fv-desc:hover:not(:disabled), .fv-label:hover:not(:disabled), .fv-help:hover:not(:disabled) { background: var(--panel-2); }
 .fv-title:focus, .fv-desc:focus, .fv-label:focus, .fv-help:focus { border-color: var(--accent); background: var(--panel); box-shadow: 0 0 0 3px var(--accent-bg); }
 .fv-title { font-size: 24px; font-weight: 680; letter-spacing: -0.015em; }
@@ -97,6 +112,9 @@
 .fv-empty { padding: 40px 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); text-align: center; }
 .fv-field { padding: 16px 24px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
 .fv-field:hover { background: #fdfcfb; }
+.fv-add-text { padding: 14px 24px; }
+.fv-text-block { background: var(--panel-2); }
+.fv-text-block .fv-help { resize: vertical; line-height: 1.55; font-size: 14px; }
 .fv-field-head { display: flex; align-items: center; gap: 6px; }
 .fv-field-head > .icon { margin-right: 2px; }
 .fv-label { flex: 1; min-width: 0; font-weight: 600; margin-left: 0; }
@@ -110,19 +128,13 @@
 .fv-help::placeholder { color: var(--muted); }
 .fv-preview { margin: 6px 0 0 26px; }
 .fv-preview .picker-list { max-height: 160px; }
-.fv-foot { padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 6px; }
-.fv-foot .field-label { margin: 14px 0 2px; }
-.fv-submit { display: inline-flex; align-self: flex-start; background: var(--accent); border-radius: 8px; padding: 2px 8px; }
-.fv-submit-input { color: #fff; font-weight: 600; margin: 0; padding: 6px 4px; width: 14ch; min-width: 6ch; text-align: center; }
-.fv-submit-input::placeholder { color: rgba(255, 255, 255, 0.7); }
-.fv-submit-input:focus { border-color: rgba(255, 255, 255, 0.7); }
 .fv-note { margin: 0; text-align: center; }
 @media (max-width: 800px) {
   .fv { flex-direction: column; overflow-y: auto; }
   .fv-side { width: auto; border-right: 0; border-bottom: 1px solid var(--line); flex: none; }
   .fv-side-list { max-height: 220px; flex: none; }
   .fv-main { overflow: visible; flex: none; padding: 16px 12px 40px; }
-  .fv-card-head, .fv-field, .fv-foot { padding-left: 16px; padding-right: 16px; }
+  .fv-card-head, .fv-field { padding-left: 16px; padding-right: 16px; }
   .fv-field-head { flex-wrap: wrap; }
   .fv-label { flex-basis: 60%; }
   .fv-preview { margin-left: 0; }

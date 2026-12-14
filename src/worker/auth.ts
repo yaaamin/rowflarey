@@ -1,5 +1,7 @@
 // Password hashing, sessions and API tokens. Everything is stored hashed in D1.
 import type { Env } from "./env";
+import type { TokenPolicy } from "../shared/permissions";
+import { HttpError } from "./access";
 
 export interface User {
   id: string;
@@ -60,7 +62,10 @@ export async function verifyPassword(password: string, stored: string | null): P
 export async function createSession(env: Env, userId: string): Promise<{ token: string; expires: number }> {
   const token = randomToken();
   const expires = Date.now() + SESSION_DAYS * 86400000;
-  await env.DB.prepare("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)").bind(await sha256(token), userId, expires).run();
+  const result = await env.DB.prepare(`INSERT INTO sessions (id, user_id, expires_at)
+    SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = ?)`)
+    .bind(await sha256(token), userId, expires, userId).run();
+  if (!result.meta.changes) throw new HttpError(403, "Account suspended");
   return { token, expires };
 }
 
@@ -82,21 +87,25 @@ function readCookie(req: Request, name: string): string | null {
 }
 
 /** Resolves the caller from the session cookie or a `Bearer` personal access token. */
-export async function authenticate(env: Env, req: Request): Promise<{ user: User; via: "session" | "token"; sessionId?: string } | null> {
+export async function authenticate(env: Env, req: Request): Promise<{ user: User; via: "session" | "token"; sessionId?: string; tokenId?: string; policy?: TokenPolicy } | null> {
   const auth = req.headers.get("Authorization");
   if (auth?.startsWith("Bearer ")) {
     const hash = await sha256(auth.slice(7).trim());
-    const row = await env.DB.prepare("SELECT u.id, u.email, u.name, t.id tid FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?")
-      .bind(hash)
-      .first<{ id: string; email: string; name: string; tid: string }>();
+    const row = await env.DB.prepare(`SELECT u.id, u.email, u.name, t.id tid, p.workspace_id workspaceId,
+      p.base_id baseId, p.level, p.expires_at expiresAt FROM api_tokens t JOIN users u ON u.id = t.user_id
+      JOIN token_policies p ON p.token_id = t.id WHERE t.token_hash = ? AND p.expires_at > ?
+      AND NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = u.id)`)
+      .bind(hash, Date.now())
+      .first<User & TokenPolicy & { tid: string }>();
     if (!row) return null;
     await env.DB.prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?").bind(Date.now(), row.tid).run();
-    return { user: { id: row.id, email: row.email, name: row.name }, via: "token" };
+    return { user: { id: row.id, email: row.email, name: row.name }, via: "token", tokenId: row.tid,
+      policy: { level: row.level, workspaceId: row.workspaceId, baseId: row.baseId, expiresAt: row.expiresAt } };
   }
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return null;
   const sid = await sha256(token);
-  const row = await env.DB.prepare("SELECT u.id, u.email, u.name, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?")
+  const row = await env.DB.prepare("SELECT u.id, u.email, u.name, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = u.id)")
     .bind(sid)
     .first<{ id: string; email: string; name: string; expires_at: number }>();
   if (!row || row.expires_at < Date.now()) return null;

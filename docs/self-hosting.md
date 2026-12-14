@@ -25,7 +25,7 @@ The Paid plan includes 25 billion rows read per month.
 2. Sign in to Cloudflare. Cloudflare copies the repository into your GitHub or GitLab account and builds it.
 3. Confirm the proposed resource names (the defaults are fine).
 4. Open the URL shown when the deploy finishes, for example `https://rowflare.your-subdomain.workers.dev`.
-5. In your Worker’s **Settings → Variables and Secrets**, add a secret named `INSTANCE_SETUP_CODE`. Generate a private random value, for example with `openssl rand -hex 32`. From a configured checkout you can alternatively use `npx wrangler secret put INSTANCE_SETUP_CODE`.
+5. In your Worker’s **Settings → Variables and Secrets**, add a secret named `INSTANCE_SETUP_CODE`. Generate a private random value, for example with `openssl rand -hex 32`. From a configured checkout you can alternatively use `bunx wrangler secret put INSTANCE_SETUP_CODE`.
 6. Reopen the deployed URL and enter the code in **Set up your instance**, along with your name, email, password and first workspace name. No email provider is required. Rowflare signs you in and opens that workspace. Remove the Worker secret after setup; the database already prevents a second claim.
 
 ### What the button creates
@@ -99,17 +99,21 @@ To also offer Workers AI without a key, add the binding to `wrangler.jsonc`; cal
 
 The binding is left out of the default configuration because `wrangler dev` and the tests would then need a Cloudflare login.
 
+## Permission migration
+
+Back up D1 before deploying migration `0009_capabilities.sql`. It maps existing editors and outstanding editor invitations to Creator to preserve schema access. Review those roles after upgrading. Existing API tokens enter a 90 day rotation window. Replace them with scoped tokens before expiry. See [workspace roles and private bases](security-model.md#workspace-roles-and-private-bases).
+
 ## Manual deploy
 
+Run these commands at the root of this checkout with Bun 1.4.3 and Node.js 22 installed.
+
 ```sh
-git clone https://github.com/rowflare-oss/rowflare.git
-cd rowflare
-npm install
-npx wrangler login
-npm run deploy
+bun install --frozen-lockfile
+bunx wrangler login
+bun run deploy
 ```
 
-`npm run deploy` builds the web app and deploys the Worker with its Durable Object, D1, R2 and cron bindings. Wrangler creates the D1 database and R2 bucket on the first deploy, and the Worker creates its D1 tables on the first request, so there is no separate migration step. Follow steps 5–6 in [one-click deploy](#one-click-deploy) to claim the instance.
+`bun run deploy` builds the web app and deploys the Worker with its Durable Object, D1, R2 and cron bindings. Wrangler creates the D1 database and R2 bucket on the first deploy, and the Worker creates its D1 tables on the first request, so there is no separate migration step. Follow steps 5–6 in [one-click deploy](#one-click-deploy) to claim the instance.
 
 ## Docker
 
@@ -157,8 +161,8 @@ Pull the latest code and deploy again:
 
 ```sh
 git pull
-npm install
-npm run deploy
+bun install --frozen-lockfile
+bun run deploy
 ```
 
 If you deployed with the button, sync your fork with the upstream repository and Workers Builds deploys the new commit.
@@ -195,7 +199,7 @@ If you lost the first admin’s password, use account mail’s password reset if
 
 ## Backups
 
-- D1 Time Travel restores the accounts database to any point in the last 30 days on the Paid plan (`npx wrangler d1 time-travel`).
+- D1 Time Travel restores the accounts database to any point in the last 30 days on the Paid plan (`bunx wrangler d1 time-travel`).
 - Export each base as CSV (per table) or JSON (whole base) and keep the files outside Cloudflare.
 - Attachments live in your R2 bucket; copy it with any S3-compatible tool for an off-site copy.
 - With Docker, everything is in the `/data` volume. Stop the container and copy the volume, or snapshot the disk it lives on.

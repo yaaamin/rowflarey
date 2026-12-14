@@ -9,9 +9,13 @@ import type { Member, Role } from "../../shared/types";
 import { ErrorLine, Submit, useAction } from "./formParts";
 import { AiSettings } from "../ai/AiSettings";
 import { Billing } from "./Billing";
+import { InstanceDirectory } from "./InstanceDirectory";
+import { Sessions } from "./Sessions";
+import { can, roles, type TokenLevel } from "../../shared/permissions";
+import type { BaseRow } from "../../shared/workspaces";
 import "./pages.css";
 
-type Tab = "account" | "tokens" | "members" | "email" | "ai" | "billing" | "instance";
+type Tab = "account" | "tokens" | "members" | "email" | "ai" | "billing" | "instance" | "directory";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "account", label: "Account", icon: "user" },
@@ -21,6 +25,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "ai", label: "AI services", icon: "sparkle" },
   { id: "billing", label: "Billing", icon: "chart" },
   { id: "instance", label: "Instance", icon: "settings" },
+  { id: "directory", label: "Directory", icon: "user2" },
 ];
 
 /** Tabs about one workspace: they take ?ws= and show a workspace picker. */
@@ -35,7 +40,7 @@ export default function Settings({ tab }: { tab: string }) {
   const [me, setMe] = useState<Me | null>(null);
   const [billing, setBilling] = useState(false);
   const [passwords, setPasswords] = useState(true);
-  const tabs = TABS.filter(t => (t.id !== "billing" || billing) && (t.id !== "instance" || me?.user?.instanceAdmin));
+  const tabs = TABS.filter(t => (t.id !== "billing" || billing) && (!["instance", "directory"].includes(t.id) || me?.user?.instanceAdmin));
   const active: Tab = tabs.some(t => t.id === tab) ? (tab as Tab) : "account";
 
   const reload = () =>
@@ -81,8 +86,10 @@ export default function Settings({ tab }: { tab: string }) {
             </div>
           )}
           {active === "account" && <Account me={me} onSaved={reload} passwords={passwords} />}
-          {active === "tokens" && <Tokens />}
+          {active === "account" && <Sessions />}
+          {active === "tokens" && <Tokens workspaces={me.workspaces} />}
           {active === "instance" && <InstanceAccess />}
+          {active === "directory" && me.user.instanceAdmin && <InstanceDirectory user={me.user} passwords={passwords} reload={reload} />}
           {WS_TABS.includes(active) && !ws && <div className="page-note">You are not a member of any workspace.</div>}
           {active === "members" && ws && <Members key={ws.id} ws={ws} meId={me.user.id} onChanged={reload} />}
           {active === "email" && ws && <MailSettings key={ws.id} ws={ws} />}
@@ -196,6 +203,10 @@ function Account({ me, onSaved, passwords }: { me: Me; onSaved: () => Promise<vo
 }
 
 interface TokenRow {
+  workspace_id: string | null;
+  base_id: string | null;
+  level: TokenLevel;
+  expires_at: number;
   id: string;
   name: string;
   created_at: number;
@@ -219,7 +230,20 @@ function CopyBox({ value, label }: { value: string; label: string }) {
   );
 }
 
-function Tokens() {
+function Tokens({ workspaces }: { workspaces: WorkspaceInfo[] }) {
+  const [workspaceId, setWorkspaceId] = useState(workspaces[0]?.id ?? "");
+  const [baseId, setBaseId] = useState("");
+  const [bases, setBases] = useState<BaseRow[]>();
+  const [level, setLevel] = useState<TokenLevel>("read");
+  const [days, setDays] = useState(90);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let live = true;
+    get<BaseRow[]>(`/api/workspaces/${workspaceId}/bases`).then(rows => {
+      if (live) setBases(rows);
+    }).catch(e => { if (live) toastError(e); });
+    return () => { live = false; };
+  }, [workspaceId]);
   const [tokens, setTokens] = useState<TokenRow[] | null>(null);
   const [name, setName] = useState("");
   const [created, setCreated] = useState<string | null>(null);
@@ -234,7 +258,7 @@ function Tokens() {
   const create = (e: FormEvent) => {
     e.preventDefault();
     action.run(async () => {
-      const r = await post<{ id: string; token: string }>("/api/tokens", { name: name.trim() || "API token" });
+      const r = await post<{ id: string; token: string }>("/api/tokens", { name: name.trim() || "API token", workspaceId, baseId: baseId || undefined, level, days });
       setCreated(r.token);
       setName("");
       await load();
@@ -254,13 +278,25 @@ function Tokens() {
     <>
       <section className="card section">
         <h2>Personal access tokens</h2>
-        <p className="section-desc">Tokens act as you in the REST API, with access to every base you can open.</p>
-        <form className="form-row" onSubmit={create}>
+        <p className="section-desc">REST and MCP tokens cannot exceed your current permanent access. Temporary grants do not apply.</p>
+        <form className="stack" onSubmit={create}>
           <div className="grow narrow">
             <label className="field-label" htmlFor="tok-name">Token name</label>
             <input id="tok-name" className="input" placeholder="For example: Zapier sync" value={name} onChange={e => setName(e.target.value)} />
           </div>
-          <Submit busy={action.busy}>Create token</Submit>
+          <label>Workspace<select className="input" required value={workspaceId} onChange={e => {
+            setWorkspaceId(e.target.value); setBaseId(""); setBases(undefined);
+          }}>{workspaces.map(w => <option value={w.id} key={w.id}>{w.name}</option>)}</select></label>
+          <label>Base<select className="input" value={baseId} onChange={e => setBaseId(e.target.value)}>
+            <option value="">All accessible bases in this workspace</option>
+            {bases?.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
+          </select></label>
+          <label>Access<select className="input" value={level} onChange={e => setLevel(e.target.value as TokenLevel)}>
+            <option value="read">Read only</option><option value="write">Read and edit records</option>
+            <option value="schema">Records, schema, sharing and automations</option>
+          </select></label>
+          <label>Lifetime in days<input className="input" type="number" min={1} max={365} required value={days || ""} onChange={e => setDays(Number(e.target.value))} /></label>
+          <div><Submit busy={action.busy} disabled={!workspaceId || !bases}>Create token</Submit></div>
         </form>
         <ErrorLine error={action.error} />
         {created && (
@@ -282,6 +318,8 @@ function Tokens() {
               <div key={t.id} className="list-row">
                 <div className="grow">
                   <div className="list-title">{t.name}</div>
+                  <div className="list-sub">{t.level} · {t.workspace_id ? workspaces.find(w => w.id === t.workspace_id)?.name ?? t.workspace_id : "All workspaces"} · {t.base_id ?? "All accessible bases"}</div>
+                  <div className="list-sub">{t.expires_at <= Date.now() ? "Expired" : "Expires"} {fmtDate(t.expires_at)}</div>
                   <div className="list-sub">Created {fmtDate(t.created_at)}, {t.last_used_at ? `last used ${fmtDate(t.last_used_at)}` : "never used"}</div>
                 </div>
                 <Button small variant="danger" icon="trash" onClick={() => remove(t)}>Delete</Button>
@@ -301,6 +339,9 @@ function Tokens() {
 
 function Members({ ws, meId, onChanged }: { ws: WorkspaceInfo; meId: string; onChanged: () => Promise<void> }) {
   const isOwner = ws.role === "owner";
+  const manage = can(ws.role, "members");
+  const options = roles.filter(role => isOwner || !can(role, "members"))
+    .map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
   const [members, setMembers] = useState<Member[] | null>(null);
   const [wsName, setWsName] = useState(ws.name);
   const [inviteRole, setInviteRole] = useState<Role>("editor");
@@ -367,14 +408,14 @@ function Members({ ws, meId, onChanged }: { ws: WorkspaceInfo; meId: string; onC
           <ErrorLine error={renameAction.error} />
         </section>
       )}
-      {isOwner && (
+      {manage && (
         <section className="card section">
           <h2>Invite people</h2>
           <p className="section-desc">Members are unlimited and free. Anyone with the link can join within 7 days.</p>
           <form className="form-row" onSubmit={invite}>
             <div>
               <label className="field-label" htmlFor="inv-role">Role</label>
-              <Combobox id="inv-role" className="input" value={inviteRole} onValueChange={value => setInviteRole(value as Role)} options={[{ value: "editor", label: "Editor" }, { value: "viewer", label: "Viewer" }, { value: "owner", label: "Owner" }]} />
+              <Combobox id="inv-role" className="input" value={inviteRole} onValueChange={value => setInviteRole(value as Role)} options={options} />
             </div>
             <Submit busy={inviteAction.busy}>Create invite link</Submit>
           </form>
@@ -384,7 +425,7 @@ function Members({ ws, meId, onChanged }: { ws: WorkspaceInfo; meId: string; onC
       )}
       <section className="card section">
         <h2>Members</h2>
-        {!isOwner && <p className="section-desc">Members are unlimited and free. Only owners can invite people or change roles.</p>}
+        <p className="section-desc">Editors change records. Creators also manage tables and automations. Admins manage ordinary members. Owners control restricted bases and privileged roles.</p>
         {members === null ? (
           <Spinner />
         ) : (
@@ -396,12 +437,12 @@ function Members({ ws, meId, onChanged }: { ws: WorkspaceInfo; meId: string; onC
                   <div className="list-title">{m.name}{m.id === meId && <span className="muted"> (you)</span>}</div>
                   <div className="list-sub">{m.email}</div>
                 </div>
-                {isOwner ? (
-                  <Combobox className="input" value={m.role} onValueChange={value => setRole(m, value as Role)} aria-label={`Role of ${m.name}`} options={[{ value: "owner", label: "Owner" }, { value: "editor", label: "Editor" }, { value: "viewer", label: "Viewer" }]} />
+                {isOwner || (manage && !can(m.role, "members")) ? (
+                  <Combobox className="input" value={m.role} onValueChange={value => setRole(m, value as Role)} aria-label={`Role of ${m.name}`} options={options} />
                 ) : (
                   <span className="role-chip">{m.role}</span>
                 )}
-                {(isOwner || m.id === meId) && (
+                {(isOwner || (manage && !can(m.role, "members")) || m.id === meId) && (
                   <Button small variant="ghost" onClick={() => remove(m)} aria-label={m.id === meId ? "Leave workspace" : `Remove ${m.name}`}>
                     {m.id === meId ? "Leave" : "Remove"}
                   </Button>

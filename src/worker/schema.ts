@@ -8,8 +8,10 @@ import m0004 from "../../migrations/0004_hosting.sql";
 import m0005 from "../../migrations/0005_email_codes.sql";
 import m0006 from "../../migrations/0006_no_guests.sql";
 import m0007 from "../../migrations/0007_instance.sql";
+import m0008 from "../../migrations/0008_identity.sql";
+import m0009 from "../../migrations/0009_capabilities.sql";
 
-const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007]];
+const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007], [8, m0008], [9, m0009]];
 
 let ready: Promise<void> | null = null;
 

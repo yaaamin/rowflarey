@@ -109,7 +109,7 @@ describe("automation engine", () => {
       let clock = Date.parse("2026-10-13T00:00:00Z");
       let calls = 0;
       i.net = { http: async () => (calls++, { status: 503, headers: {}, body: "" }), email: async () => ({}), ai: async () => ({ text: "" }) };
-      const id = create(i, { trigger: { type: "webhook", token: "" }, steps: [httpStep] }, clock);
+      const id = create(i, { trigger: { type: "webhook", token: "" }, steps: [{ ...httpStep, method: "GET" }] }, clock);
       i.automations.enqueue(i.automations.get(id), { type: "webhook", at: clock }, [id], clock, NO_QUOTA);
       const run = () => i.automations.runs(id, { limit: 1 })[0];
       await i.engine.drain(() => clock);
@@ -242,7 +242,7 @@ describe("automation engine", () => {
         http: async r => {
           if (r.url.endsWith("/big")) return { status: 200, headers: {}, body: JSON.stringify({ id: "abc", pad: "x".repeat(6000) }) };
           sent.push(r.body ?? "");
-          return { status: fail ? 503 : 200, headers: {}, body: "" };
+          return { status: fail ? 429 : 200, headers: {}, body: "" };
         },
         email: async () => ({}),
         ai: async () => ({ text: "" }),
@@ -256,6 +256,28 @@ describe("automation engine", () => {
       await i.engine.drain(() => clock);
       expect(i.automations.getRun(runId)!.status).toBe("succeeded");
       expect(sent).toEqual(['{"id": "abc"}', '{"id": "abc"}']);
+    });
+  });
+
+  it("does not resend an interrupted POST or a timed out email", async () => {
+    await withDO("delivery-uncertain", async i => {
+      const clock = Date.now();
+      let calls = 0;
+      const timeout = async () => { calls++; throw new Error("timeout"); };
+      i.net = { http: timeout, email: timeout, ai: async () => ({ text: "" }) };
+      const id = create(i, { trigger: { type: "webhook", token: "" }, steps: [httpStep] });
+      const run = i.automations.enqueue(i.automations.get(id), { type: "webhook", at: clock }, [id], clock, NO_QUOTA);
+      i.automations.saveRun(run, { status: "running", startedAt: clock - CUT_OFF, steps: [{ id: "s1", type: "http", status: "error", ms: 0, deliveryId: "intent", delivery: "uncertain" }] });
+      await i.engine.drain(() => clock);
+      expect(i.automations.getRun(run)).toMatchObject({ status: "failed", error: expect.stringContaining("uncertain") });
+      expect((await i.retryRun(run)).ok).toBe(false);
+      expect(calls).toBe(0);
+      const mail = create(i, { trigger: { type: "webhook", token: "" }, steps: [{ id: "mail", type: "email", provider: "system", to: "person@example.com", subject: "Notice", body: "Hello", format: "text" }] }, clock, "Mail");
+      const sent = i.automations.enqueue(i.automations.get(mail), { type: "webhook", at: clock }, [mail], clock, NO_QUOTA);
+      await i.engine.drain(() => clock);
+      expect(i.automations.getRun(sent)?.steps[0]).toMatchObject({ delivery: "uncertain", deliveryId: expect.any(String) });
+      await i.engine.drain(() => clock + 600000);
+      expect(calls).toBe(1);
     });
   });
 

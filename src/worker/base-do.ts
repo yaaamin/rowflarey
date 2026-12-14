@@ -2,8 +2,12 @@
 // pushes changes to connected clients (WebSocket Hibernation) and runs batch jobs from its alarm.
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { RecordConflict } from "./base/history";
 import { BaseStore, UserError, type Actor, type FieldInput, type MutationResult, type QueryInput, type QueryResult, type RowInput } from "./base/store";
 import type { Cells, ClientMessage, Field, FieldOptions, FieldType, Member, Presence, Row, Schema, ServerMessage, SharedViewPage, ViewConfig, ViewType } from "../shared/types";
+import type { BulkRequest } from "./base/jobs";
+import { can } from "../shared/permissions";
+import { activeSocket, authorizeSockets, jobRole, type SocketAccess } from "./modules/workspaces/socket-access";
 import { COLORS } from "../shared/types";
 import { applyTemplate } from "./templates";
 import type { LayoutItemInput, WidgetInput, WidgetPatch } from "../shared/widgets";
@@ -18,7 +22,7 @@ import { addMonthlyUsage, monthlyUsage } from "./limits";
 import { useDevHosting } from "./dev-hosting";
 import { AiError, callModel, type ModelImage, type ModelRequest, type ModelService } from "./ai/providers";
 import { addUsage, callDeps, loadService, markRejected, workersLeft } from "./ai/services";
-import { detectTriggers } from "./auto/triggers";
+import { detectTriggers, flushTriggers } from "./auto/triggers";
 import { AutomationEngine } from "./auto/engine";
 import { NO_NET, StepError, type AiStepRequest, type Net } from "./auto/types";
 import { createNet } from "./auto/net";
@@ -27,29 +31,32 @@ import type { AggregateInput, AggregateResult, GroupKey } from "./base/aggregate
 
 export type RowOp =
   | { op: "create"; tableId: string; rows: RowInput[]; afterId?: number; beforeId?: number; typecast?: boolean; source?: "import" }
-  | { op: "update"; tableId: string; updates: { id: number; cells: Cells }[]; typecast?: boolean }
-  | { op: "delete"; tableId: string; ids: number[] }
-  | { op: "move"; tableId: string; id: number; afterId: number | null; beforeId: number | null };
+  | { op: "update"; tableId: string; updates: { id: number; cells: Cells; revision?: number }[]; typecast?: boolean }
+  | { op: "delete"; tableId: string; ids: number[]; revisions?: Record<number, number> }
+  | { op: "move"; tableId: string; id: number; revision?: number; afterId: number | null; beforeId: number | null };
 
 const isObj = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
 const isId = (v: unknown) => Number.isInteger(v);
 const optId = (v: unknown) => v === undefined || v === null || isId(v);
 
 /** Requests come from the API as JSON; a wrong shape is a 400, not a crash. */
-function checkRowOp(op: RowOp) {
+function checkRowOp(op: RowOp, guarded: boolean) {
   if (!isObj(op) || typeof op.tableId !== "string") throw new UserError("Invalid request: tableId is required");
   switch (op.op) {
     case "create":
       if (!Array.isArray(op.rows) || op.rows.some(r => !isObj(r) || (r.cells !== undefined && !isObj(r.cells)))) throw new UserError("Invalid request: rows must be a list of { cells }");
+      if (op.rows.some(r => r.id !== undefined && (!isId(r.id) || !Number.isSafeInteger(r.restoreRevision)))) throw new UserError("Restoring a record requires its revision");
       if (!optId(op.afterId) || !optId(op.beforeId)) throw new UserError("Invalid request: afterId and beforeId must be record ids");
       return;
     case "update":
-      if (!Array.isArray(op.updates) || op.updates.some(u => !isObj(u) || !isId(u.id) || !isObj(u.cells))) throw new UserError("Invalid request: updates must be a list of { id, cells }");
+      if (!Array.isArray(op.updates) || op.updates.some(u => !isObj(u) || !isId(u.id) || !isObj(u.cells) || (guarded && u.revision === undefined))) throw new UserError("Invalid request: updates must be a list of { id, cells }");
       return;
     case "delete":
       if (!Array.isArray(op.ids) || op.ids.some(id => !isId(id))) throw new UserError("Invalid request: ids must be a list of record ids");
+      if ((guarded || op.revisions !== undefined) && !isObj(op.revisions)) throw new UserError("Record revisions required");
       return;
     case "move":
+      if (guarded && op.revision === undefined) throw new UserError("Record revision required");
       if (!isId(op.id) || !optId(op.afterId) || !optId(op.beforeId)) throw new UserError("Invalid request: id, afterId and beforeId must be record ids");
       return;
     default:
@@ -76,7 +83,7 @@ export type SchemaOp =
   | { op: "setLayout"; dashboardId: string; items: LayoutItemInput[] };
 
 
-export type Result<T> = { ok: true; value: T } | { ok: false; error: string; status?: number; limit?: LimitInfo };
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; status?: number; limit?: LimitInfo; conflict?: { tableId: string; id: number; revision: number | null; fields: string[] } };
 
 const STEPS_PER_ALARM = 4;
 
@@ -186,6 +193,10 @@ export class BaseDO extends DurableObject<Env> {
     try {
       return { ok: true, value: fn() };
     } catch (e) {
+      if (e instanceof RecordConflict) {
+        const { tableId, id, revision, fields } = e;
+        return { ok: false, error: e.message, status: 409, conflict: { tableId, id, revision, fields } };
+      }
       if (e instanceof UserError) return e.limit ? { ok: false, error: e.message, status: e.status, limit: e.limit } : { ok: false, error: e.message };
       throw e;
     }
@@ -310,7 +321,15 @@ export class BaseDO extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
   }
 
-  setMembers(members: Member[]) {
+  disconnect(userId?: string, credential?: string) {
+    for (const ws of this.ctx.getWebSockets(userId)) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      if (!credential || activeSocket(ws)?.credential === credential) ws.close(4403, "Access changed");
+    }
+  }
+
+  setMembers(members: Member[], invalidateUserId?: string) {
+    if (invalidateUserId) this.disconnect(invalidateUserId);
     this.store.setMembers(members);
   }
 
@@ -364,7 +383,9 @@ export class BaseDO extends DurableObject<Env> {
   async rowOp(actor: Actor, op: RowOp, clientId?: string): Promise<Result<MutationResult>> {
     await this.refreshPlan();
     const res = this.safe(() => {
-      checkRowOp(op);
+      checkRowOp(op, clientId !== undefined);
+      // Imports suppress triggers and require schema access.
+      if (actor.schemaWrite === false && op.op === "create" && op.source === "import") throw new UserError("Only creators can import records");
       switch (op.op) {
         case "create":
           if (op.rows.length > 5000) throw new UserError("At most 5,000 records per request");
@@ -373,9 +394,9 @@ export class BaseDO extends DurableObject<Env> {
           if (op.updates.length > 5000) throw new UserError("At most 5,000 records per request");
           return this.store.updateRows(actor, op.tableId, op.updates, { typecast: op.typecast });
         case "delete":
-          return this.store.deleteRows(actor, op.tableId, op.ids);
+          return this.store.deleteRows(actor, op.tableId, op.ids, op.revisions);
         case "move":
-          return this.store.moveRow(actor, op.tableId, op.id, op.afterId, op.beforeId);
+          return this.store.moveRow(actor, op.tableId, op.id, op.afterId, op.beforeId, op.revision);
       }
     });
     if (res.ok) {
@@ -396,6 +417,7 @@ export class BaseDO extends DurableObject<Env> {
   }
 
   async schemaOp(actor: Actor, op: SchemaOp, clientId?: string): Promise<Result<{ schema: Schema; id?: string; result?: MutationResult }>> {
+    if (actor.schemaWrite === false) return { ok: false, status: 403, error: "Schema access required" };
     await this.refreshPlan();
     const res = this.safe(() => {
       const s = this.store;
@@ -461,6 +483,28 @@ export class BaseDO extends DurableObject<Env> {
       await this.kickJobs();
     }
     return res;
+  }
+
+  async submitBulk(actor: Actor, session: string, request: BulkRequest) {
+    const result = this.safe(() => this.store.queue.submit(actor, session, request));
+    if (result.ok) await this.kickJobs();
+    return result;
+  }
+
+  bulkStatus(user: string, id: number) {
+    return this.store.queue.status(user, id);
+  }
+
+  async cancelBulk(user: string, id: number) {
+    const status = this.store.queue.cancel(user, id);
+    this.broadcast({ type: "jobs", jobs: this.store.jobs() });
+    await this.wake();
+    return status;
+  }
+
+  async retryMaintenance(id: number) {
+    this.store.queue.retry(id);
+    await this.kickJobs();
   }
 
   async startAirtableImport(actor: Actor, input: AirtableImportInput): Promise<Result<{ jobId: number }>> {
@@ -549,6 +593,7 @@ export class BaseDO extends DurableObject<Env> {
   /** Runs an automation once with a chosen record or sample body; writes are real, nothing else is triggered, nothing is counted. */
   async testRun(actor: Actor, id: string, input: { recordId?: number; body?: unknown }): Promise<Result<AutomationRun>> {
     await this.refreshPlan();
+    if (this.store.computing()) return { ok: false, error: "Wait for background computations before testing" };
     const a = this.automations.all().find(x => x.id === id);
     if (!a) return { ok: false, error: "Automation not found", status: 404 };
     const t = a.config.trigger;
@@ -568,6 +613,7 @@ export class BaseDO extends DurableObject<Env> {
   async retryRun(runId: number): Promise<Result<{ runId: number }>> {
     const run = this.automations.getRun(runId);
     if (!run) return { ok: false, error: "Run not found", status: 404 };
+    if (run.steps.some(step => step.delivery === "uncertain")) return { ok: false, error: "Delivery is uncertain. Verify the provider's records before starting a new run." };
     if (run.status !== "failed" || run.test) return { ok: false, error: "Only failed runs can be run again" };
     // Someone who fixed the automation expects the fix to apply; finished steps are matched by their stable ids.
     const a = this.automations.all().find(x => x.id === run.automationId);
@@ -723,18 +769,25 @@ export class BaseDO extends DurableObject<Env> {
   // ---------- jobs ----------
 
   private async kickJobs() {
-    if (this.store.hasJobs()) this.broadcast({ type: "jobs", jobs: this.store.jobs() });
+    if (this.store.hasJobs() || this.store.queue.hasBulk()) this.broadcast({ type: "jobs", jobs: this.store.jobs() });
     await this.wake();
   }
 
   /** Sets the alarm to the earliest pending work: background jobs, then automation runs and timers. */
   private async wake(also?: number) {
-    let next = this.engine.nextWake();
-    const ai = this.ai.engine.nextWake();
+    const computing = this.store.computing();
+    let next = computing ? null : this.engine.nextWake();
+    if (!computing && this.store.one("SELECT 1 FROM _trigger_wait LIMIT 1")) next = Date.now();
+    const ai = computing ? null : this.ai.engine.nextWake();
     if (ai !== null) next = Math.min(next ?? Infinity, ai);
     if (also !== undefined) next = Math.min(next ?? Infinity, also);
-    if (this.store.hasJobs()) next = Math.min(next ?? Infinity, Date.now() + 10);
+    const due = this.store.queue.nextWake();
+    if (due !== null) next = Math.min(next ?? Infinity, Math.max(due, Date.now() + 10));
     if (this.wsRuns.pending.size) next = Math.min(next ?? Infinity, Date.now() + 1000);
+    for (const ws of this.ctx.getWebSockets()) {
+      const access = activeSocket(ws);
+      if (access) next = Math.min(next ?? Infinity, access.refreshAt);
+    }
     if (next === null) return;
     const at = Math.max(next, Date.now());
     const current = await this.ctx.storage.getAlarm();
@@ -742,7 +795,20 @@ export class BaseDO extends DurableObject<Env> {
   }
 
   override async alarm() {
+    await this.refreshSockets();
     await this.refreshPlan();
+    if (this.store.queue.hasBulk()) {
+      const result = await this.store.queue.step(async (actor, session) => {
+        const workspace = await this.workspaceId();
+        if (!workspace || !(await this.canRun())) return false;
+        const role = await jobRole(this.env, workspace, this.store.meta("baseId")!, actor.userId, session);
+        if (!role || !can(role, "write")) return false;
+        actor.schemaWrite = can(role, "schema");
+        return true;
+      });
+      if (result) this.broadcastResult(result);
+      this.broadcast({ type: "jobs", jobs: this.store.jobs() });
+    }
     if (this.store.hasJobs()) {
       for (let i = 0; i < STEPS_PER_ALARM; i++) {
         const job = this.store.peekJob();
@@ -751,7 +817,14 @@ export class BaseDO extends DurableObject<Env> {
         if (job.kind === "airtable") {
           step = await this.importer.step(job.id, JSON.parse(job.payload));
           if (step.schemaChanged) this.broadcast({ type: "schema", schema: this.store.schema() });
-        } else step = this.store.runJobStep();
+        } else {
+          try {
+            step = this.store.runJobStep();
+          } catch {
+            this.store.queue.failed(job.id);
+            break;
+          }
+        }
         if (step.result) this.broadcastResult(step.result);
         if (step.finished?.tableId) this.broadcast({ type: "reload", tableId: step.finished.tableId });
         if (!step.more) break;
@@ -762,9 +835,12 @@ export class BaseDO extends DurableObject<Env> {
       this.broadcast({ type: "jobs", jobs });
       if (!jobs.length) this.broadcast({ type: "schema", schema: this.store.schema() });
     }
-    this.engine.enqueueDue(Date.now());
-    await this.engine.drain();
-    await this.ai.engine.drain();
+    if (!this.store.computing()) {
+      flushTriggers(this.store, this.automations, this.runQuota());
+      this.engine.enqueueDue(Date.now());
+      await this.engine.drain();
+      if (!this.store.computing()) await this.ai.engine.drain();
+    }
     await this.flushRuns();
     if (this.aiUsage.size) {
       const counts = new Map(this.aiUsage);
@@ -777,16 +853,54 @@ export class BaseDO extends DurableObject<Env> {
 
   // ---------- realtime ----------
 
+  private async refreshSockets() {
+    const due: { socket: WebSocket; access: SocketAccess }[] = [];
+    for (const socket of this.ctx.getWebSockets()) {
+      const access = activeSocket(socket);
+      if (access && access.refreshAt <= Date.now()) due.push({ socket, access });
+    }
+    if (!due.length) return;
+    const workspace = await this.workspaceId();
+    for (let i = 0; i < due.length; i += 100) {
+      const group = due.slice(i, i + 100);
+      const allowed = workspace ? await authorizeSockets(this.env, workspace, this.store.meta("baseId")!, group.map(item => item.access)).catch(() => null) : null;
+      group.forEach(({ socket }, index) => {
+        const current = activeSocket(socket);
+        if (!current) return;
+        const updated = allowed?.get(index);
+        if (!updated || updated.role !== current.role) socket.close(4403, "Access changed");
+        else socket.serializeAttachment({ ...updated, presence: current.presence });
+      });
+    }
+  }
+
   override async fetch(req: Request): Promise<Response> {
     if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const userId = req.headers.get("x-user-id") ?? "";
-    const name = req.headers.get("x-user-name") ?? "Guest";
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair);
+    const name = decodeURIComponent(req.headers.get("x-user-name") ?? "Guest");
     const sid = crypto.randomUUID().slice(0, 8);
     const color = COLORS[Math.abs(hash(userId)) % COLORS.length];
+    const workspace = await this.workspaceId();
+    const access = workspace && (await authorizeSockets(this.env, workspace, this.store.meta("baseId")!, [{
+      credential: req.headers.get("x-auth-id") ?? "", kind: req.headers.get("x-auth-kind") ?? "",
+      presence: { sid, userId, name, color },
+    }])).get(0);
+    if (!access) return new Response("Access denied", { status: 403 });
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [userId]);
-    server.serializeAttachment({ sid, userId, name, color } satisfies Presence);
+    server.serializeAttachment(access);
+    // No await between fresh authorization, replay and subscription to live changes.
+    const params = new URL(req.url).searchParams;
+    if (params.has("sync")) {
+      const authorityChanged = params.get("user") !== userId || params.get("role") !== access.role;
+      const schemaChanged = params.get("version") !== this.store.meta("version");
+      const replay = this.store.history.resume(Number(params.get("after") ?? -1), !authorityChanged && !schemaChanged);
+      const message: ServerMessage = { type: "sync", ...replay, authorityChanged,
+        schema: schemaChanged && !authorityChanged ? this.store.schema() : undefined };
+      server.send(JSON.stringify(message));
+    }
+    await this.wake();
     queueMicrotask(() => this.broadcastPresence());
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -800,9 +914,10 @@ export class BaseDO extends DurableObject<Env> {
       return;
     }
     if (msg.type === "cursor") {
-      const p = ws.deserializeAttachment() as Presence;
-      const next: Presence = { ...p, tableId: msg.tableId, rowId: msg.rowId, fieldId: msg.fieldId };
-      ws.serializeAttachment(next);
+      const access = activeSocket(ws);
+      if (!access) return;
+      const next: Presence = { ...access.presence, tableId: msg.tableId, rowId: msg.rowId, fieldId: msg.fieldId };
+      ws.serializeAttachment({ ...access, presence: next });
       this.broadcast({ type: "cursor", user: next }, ws);
     }
   }
@@ -823,15 +938,15 @@ export class BaseDO extends DurableObject<Env> {
   private broadcastPresence(except?: WebSocket) {
     const users = this.ctx
       .getWebSockets()
-      .filter(ws => ws !== except && ws.readyState === WebSocket.OPEN)
-      .map(ws => ws.deserializeAttachment() as Presence);
+      .filter(ws => ws !== except)
+      .flatMap(ws => activeSocket(ws)?.presence ?? []);
     this.broadcast({ type: "presence", users }, except);
   }
 
   private broadcast(msg: ServerMessage, except?: WebSocket) {
     const data = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) {
-      if (ws === except) continue;
+      if (ws === except || !activeSocket(ws)) continue;
       try {
         ws.send(data);
       } catch {
@@ -847,6 +962,7 @@ export class BaseDO extends DurableObject<Env> {
     for (const tableId of this.store.pathTablesAffected(result)) if (!plan.reload.includes(tableId)) this.broadcast({ type: "reload", tableId, keep: true });
     for (const d of result.deleted) this.broadcast({ type: "deleted", tableId: d.tableId, ids: d.ids, by: actor?.userId, clientId });
     if (result.schema) this.broadcast({ type: "schema", schema: result.schema, clientId });
+    if (result.sequence !== undefined) this.broadcast({ type: "checkpoint", seq: result.sequence });
   }
 }
 

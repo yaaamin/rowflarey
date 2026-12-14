@@ -96,6 +96,8 @@ export interface TriggerInfo {
 }
 
 export interface StepLog {
+  deliveryId?: string;
+  delivery?: "uncertain" | "confirmed" | "rejected";
   id: string;
   type: StepType;
   status: "ok" | "error" | "skipped";

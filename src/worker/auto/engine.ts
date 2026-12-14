@@ -137,7 +137,7 @@ export class AutomationEngine {
       if (run && run.startedAt !== null && run.startedAt < start - runLimit(run.snapshot.config) - STALE_MARGIN) this.resumeCutOff(id, start);
     }
     this.h.repo.closeStaleTests(start - STALE_AFTER, start);
-    while (now() - start < LIMITS.alarmBudget) {
+    while (now() - start < LIMITS.alarmBudget && !this.h.store.computing()) {
       const [id] = this.h.repo.dueRuns(now(), 1);
       if (id === undefined) break;
       await this.execute(id, now);
@@ -149,6 +149,10 @@ export class AutomationEngine {
     const { repo } = this.h;
     const run = repo.getRun(id);
     if (!run) return;
+    if (run.steps.some(step => step.delivery === "uncertain")) {
+      repo.saveRun(id, { status: "failed", error: "Delivery is uncertain. Check the provider before starting a new run.", finishedAt: now });
+      return;
+    }
     if (run.attempt < LIMITS.retryDelays.length) return repo.saveRun(id, { status: "waiting_retry", attempt: run.attempt + 1, nextAt: now });
     repo.saveRun(id, { status: "failed", error: `The run was cut off before it finished, ${run.attempt + 1} times`, finishedAt: now });
     if (repo.recordOutcome(run.automationId, true)) this.h.automationsChanged();
@@ -170,10 +174,14 @@ export class AutomationEngine {
       repo.saveRun(id, { status: "skipped", error: "Automations are paused for this workspace", finishedAt: now() });
       return repo.getRun(id)!;
     }
+    if (this.h.store.computing()) {
+      repo.saveRun(id, run.test ? { status: "failed", error: "Computation in progress", finishedAt: now() } : { status: "queued" });
+      return repo.getRun(id)!;
+    }
     const out = await executeRun(run, { store: this.h.store, net: this.h.net(), baseUrl: this.h.baseUrl(), now, onStep: (steps, resume) => repo.saveRun(id, { steps, resume }) });
     const retry = out.status === "waiting_retry";
     // Failed runs keep whole outputs too, for "Run again".
-    repo.saveRun(id, { status: out.status, steps: out.steps, error: out.error, nextAt: out.nextAt, attempt: retry ? run.attempt + 1 : run.attempt, finishedAt: retry ? null : now(), resume: out.status === "succeeded" ? null : out.resume });
+    repo.saveRun(id, { status: out.status, steps: out.steps, error: out.error, nextAt: out.nextAt, attempt: retry && !out.paused ? run.attempt + 1 : run.attempt, finishedAt: retry ? null : now(), resume: out.status === "succeeded" ? null : out.resume });
     // A webhook body is kept whole while the run may still need it; a succeeded run keeps a short copy, so history stays small.
     const body = run.trigger.body;
     if (out.status === "succeeded" && body !== undefined) {

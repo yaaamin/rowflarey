@@ -1,7 +1,8 @@
 // Automation routes: definitions and runs for editors, webhooks, and workspace mail settings.
 import { failure, type LimitInfo } from "./hosting";
 import { Hono } from "hono";
-import { baseAccess, HttpError, requireUser, ROLE_RANK, stubFor, type AppContext, type Vars } from "./access";
+import { baseAccess, HttpError, stubFor, type AppContext, type Vars } from "./access";
+import { requireWorkspace } from "./modules/workspaces/access";
 import type { Env } from "./env";
 import { LIMITS, type AutomationOp, type MailProvider } from "../shared/automations";
 import { encryptSecret } from "./secrets";
@@ -24,28 +25,21 @@ function unwrap<T>(r: { ok: true; value: T } | { ok: false; error: string; statu
 
 const origin = (c: AppContext) => c.env.APP_URL || new URL(c.req.url).origin;
 
-/** Editors and owners may read definitions and runs. */
-async function editorAccess(c: AppContext, baseId: string) {
-  const a = await baseAccess(c, baseId, "read");
-  if (ROLE_RANK[a.role] < ROLE_RANK.editor) throw new HttpError(403, "Only editors can see automations");
-  return a;
-}
+const automationAccess = (c: AppContext, baseId: string) => baseAccess(c, baseId, "automation");
 
 automationRoutes.get("/bases/:base/automations", async c => {
-  const a = await editorAccess(c, c.req.param("base"));
+  const a = await automationAccess(c, c.req.param("base"));
   return c.json(await a.stub.automationList(origin(c)));
 });
 
 automationRoutes.post("/bases/:base/automations", async c => {
   const b = await body<AutomationOp>(c);
-  // Switching off and deleting needs only read access, so a paused workspace can still stop its automations.
-  const stopping = b?.op === "delete" || (b?.op === "setEnabled" && b.enabled === false);
-  const a = stopping ? await editorAccess(c, c.req.param("base")) : await baseAccess(c, c.req.param("base"), "write");
+  const a = await automationAccess(c, c.req.param("base"));
   return c.json(unwrap(await a.stub.automationOp(a.actor, b, origin(c))));
 });
 
 automationRoutes.get("/bases/:base/automations/:id/runs", async c => {
-  const a = await editorAccess(c, c.req.param("base"));
+  const a = await automationAccess(c, c.req.param("base"));
   const q = c.req.query();
   return c.json(unwrap(await a.stub.automationRuns(c.req.param("id"), { status: q.status || undefined, before: q.before ? Number(q.before) : undefined, limit: Math.min(100, Math.max(1, Number(q.limit) || 50)) })));
 });
@@ -55,18 +49,19 @@ const EMAIL_RE = /^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/;
 automationRoutes.post("/bases/:base/automations/:id/run", async c => {
   const a = await baseAccess(c, c.req.param("base"), "read");
   const b = await body<{ recordId: number; tableId?: string }>(c);
-  const canEdit = ROLE_RANK[a.role] >= ROLE_RANK.editor && a.writable;
+  if (c.get("policy")?.level === "read") throw new HttpError(403, "A read-only token cannot run automations");
+  const canEdit = a.writable;
   return c.json(unwrap(await a.stub.runButton(a.actor, c.req.param("id"), Number(b.recordId), canEdit, typeof b.tableId === "string" ? b.tableId : undefined)));
 });
 
 automationRoutes.post("/bases/:base/automations/:id/test", async c => {
-  const a = await baseAccess(c, c.req.param("base"), "write");
+  const a = await automationAccess(c, c.req.param("base"));
   const b = await body<{ recordId?: number; body?: unknown }>(c);
   return c.json(unwrap(await a.stub.testRun(a.actor, c.req.param("id"), b)));
 });
 
 automationRoutes.post("/bases/:base/runs/:runId/retry", async c => {
-  const a = await baseAccess(c, c.req.param("base"), "write");
+  const a = await automationAccess(c, c.req.param("base"));
   return c.json(unwrap(await a.stub.retryRun(Number(c.req.param("runId")))));
 });
 
@@ -115,18 +110,16 @@ automationRoutes.post("/hooks/:baseId/:token", async c => {
   const raw = await readCapped(c.req.raw.body, LIMITS.webhookBytes);
   if (!raw) throw tooLarge();
   const payload = hookBody(c.req.header("Content-Type") ?? "", new TextDecoder().decode(raw));
-  const base = await c.env.DB.prepare("SELECT id FROM bases WHERE id = ?").bind(c.req.param("baseId")).first<{ id: string }>();
+  const base = await c.env.DB.prepare("SELECT id FROM bases WHERE id = ? AND NOT EXISTS (SELECT 1 FROM restricted_bases WHERE base_id = bases.id)").bind(c.req.param("baseId")).first<{ id: string }>();
   if (!base) throw new HttpError(404, "Webhook not found");
   const res = await stubFor(c.env, base.id).webhook(c.req.param("token"), payload);
   return c.json(res.body, res.status as 202);
 });
 
 async function requireOwner(c: AppContext, wsId: string) {
-  const u = requireUser(c);
-  const m = await c.env.DB.prepare("SELECT role FROM members WHERE workspace_id = ? AND user_id = ?").bind(wsId, u.id).first<{ role: string }>();
-  if (!m) throw new HttpError(404, "Workspace not found");
-  if (m.role !== "owner") throw new HttpError(403, "Only workspace owners can do that");
-  return u;
+  const { user, role } = await requireWorkspace(c, wsId, "viewer");
+  if (role !== "owner") throw new HttpError(403, "Only workspace owners can do that");
+  return user;
 }
 
 automationRoutes.get("/workspaces/:ws/mail", async c => {

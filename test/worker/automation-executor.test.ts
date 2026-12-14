@@ -140,10 +140,22 @@ describe("automation steps", () => {
     });
   });
 
-  it("a 5xx waits for a retry, the retry resumes at the failed step, and the fourth failure fails", async () => {
+  it("does not retry an ambiguous 5xx after a POST", async () => {
+    await withDO("ex-post-unknown", async i => {
+      const { add } = setup(i);
+      const id = add({ trigger: { type: "webhook", token: "" }, steps: [{ id: "s1", type: "http", method: "POST", url: "https://example.com/x", headers: [] }] });
+      const { net, calls } = fakeNet(() => ({ status: 503, headers: {}, body: "" }));
+      const out = await execute(i, id, { type: "webhook", at: Date.now() }, net);
+      expect(out).toMatchObject({ status: "failed", nextAt: null, steps: [{ delivery: "uncertain" }] });
+      await execute(i, id, { type: "webhook", at: Date.now() }, net, { steps: out.steps });
+      expect(calls.http).toHaveLength(1);
+    });
+  });
+
+  it("a GET 5xx waits for a retry, the retry resumes at the failed step, and the fourth failure fails", async () => {
     await withDO("ex-retry", async i => {
       const { s, log, F, add } = setup(i);
-      const id = add({ trigger: { type: "webhook", token: "" }, steps: [{ id: "s1", type: "createRecord", tableId: log, values: { [F.message]: "once" } }, { id: "s2", type: "http", method: "POST", url: "https://example.com/x", headers: [] }] });
+      const id = add({ trigger: { type: "webhook", token: "" }, steps: [{ id: "s1", type: "createRecord", tableId: log, values: { [F.message]: "once" } }, { id: "s2", type: "http", method: "GET", url: "https://example.com/x", headers: [] }] });
       let status = 503;
       const { net, calls } = fakeNet(() => ({ status, headers: {}, body: "" }));
       const first = await execute(i, id, { type: "webhook", at: Date.now() }, net);

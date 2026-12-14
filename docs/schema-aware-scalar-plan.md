@@ -22,9 +22,9 @@ The user has requested that agents do not execute further tests or validation. T
 Suggested user checks:
 
 ```sh
-npm run typecheck
-npm run test:unit
-npm run test:worker
+bun run typecheck
+bun run test:unit
+bun run test:worker
 ```
 
 Then open `/scalar`, connect a session/token, choose a base, inspect a create/update body, toggle field IDs, and use a disposable base for Try It writes. Also verify viewer-only docs and schema refresh after a field/table rename.

@@ -8,6 +8,7 @@ import type { RunRecord } from "./repo";
 import { StepError, type Net } from "./types";
 
 export interface RunOutcome {
+  paused?: boolean;
   status: "succeeded" | "failed" | "waiting_retry";
   steps: StepLog[];
   error: string | null;
@@ -90,6 +91,9 @@ export function compareValues(op: BranchOp, left: { text: string; value?: unknow
 export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOutcome> {
   const { store } = d;
   const { name, config } = run.snapshot;
+  if (run.steps.some(s => s.delivery === "uncertain")) {
+    return { status: "failed", steps: run.steps, error: "Delivery is uncertain. Check the provider before starting a new run.", nextAt: null, results: [], resume: run.resume ?? {} };
+  }
   const limit = runLimit(config);
   const deadline = d.now() + limit;
   const done = new Map(run.steps.filter(l => l.status === "ok").map(l => [l.id, l]));
@@ -135,7 +139,7 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
     return { cells, shown };
   };
 
-  async function step(st: Step, setInput: (i: unknown) => void): Promise<StepOutput> {
+  function mutate(st: Extract<Step, { type: "createRecord" | "updateRecords" }>, setInput: (i: unknown) => void): StepOutput {
     const c = ctx();
     switch (st.type) {
       case "createRecord": {
@@ -154,6 +158,12 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
         if (ids.length) write(() => store.updateRows(actor, st.tableId, ids.map(id => ({ id, cells })), { typecast: true }));
         return { records: { tableId: st.tableId, ids }, count: ids.length };
       }
+    }
+  }
+
+  async function step(st: Exclude<Step, { type: "createRecord" | "updateRecords" }>, setInput: (i: unknown) => void, beforeSend: () => Promise<void>): Promise<StepOutput> {
+    const c = ctx();
+    switch (st.type) {
       case "findRecords": {
         needTable(st.tableId);
         let blank = false;
@@ -179,6 +189,7 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
         const json = st.body !== undefined && /^\s*[[{]/.test(st.body);
         const body = st.body !== undefined && st.method !== "GET" ? renderText(st.body, c, env, undefined, { ...plain, json }) : undefined;
         setInput({ method: st.method, url, headers: headers.map(([k, v]) => [k, SECRET_HEADER.test(k) ? "***" : v]), body: body?.slice(0, LIMITS.httpBodyLog) });
+        if (st.method !== "GET") await beforeSend();
         const res = await d.net.http({ method: st.method, url, headers, body }, timeout());
         if (res.status >= 400) throw new StepError(`The server answered ${res.status}`, res.status >= 500 || res.status === 429, { status: res.status, body: res.body.slice(0, LIMITS.httpBodyLog) });
         let parsed: unknown = res.body;
@@ -199,6 +210,7 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
         if (to.length + cc.length > LIMITS.recipients) throw new StepError(`An email can have at most ${LIMITS.recipients} recipients`);
         const bad = [...to, ...cc].find(a => !EMAIL.test(a));
         if (bad) throw new StepError(`Invalid email address ${bad}`);
+        await beforeSend();
         const r = await d.net.email({ provider: st.provider, to, cc, subject, body, format: st.format }, timeout());
         return { messageId: r.messageId };
       }
@@ -232,17 +244,45 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
     }
   }
 
+  const paused = new StepError("Waiting for background computations");
   async function runAll(steps: Step[]): Promise<StepError | null> {
     for (const st of steps) {
       const prev = done.get(st.id);
       let out = prev?.output;
       if (prev) logs.push(prev);
       else {
+        if (store.computing()) return paused;
         if (d.now() > deadline) return new StepError(`The run took longer than ${limit / 1000} seconds`);
         const t0 = d.now();
         let input: unknown;
+        let deliveryId: string | undefined;
+        const setInput = (value: unknown) => { input = value; };
+        const beforeSend = async () => {
+          deliveryId = `${store.meta("baseId")}:${run.id}:${st.id}`;
+          // Persist intent before the network call. Eviction after dispatch cannot prove non-delivery.
+          d.onStep?.([...logs, { id: st.id, type: st.type, status: "error", deliveryId, delivery: "uncertain",
+            input: fit(input), error: "Delivery is uncertain", ms: 0 }], resume);
+          await store.storage.sync();
+        };
         try {
-          out = await step(st, i => (input = i));
+          if (st.type === "createRecord" || st.type === "updateRecords") {
+            const resultCount = results.length;
+            try {
+              const log = store.atomic(() => {
+                const output = mutate(st, setInput);
+                const entry: StepLog = { id: st.id, type: st.type, status: "ok", input: fit(input), output, ms: d.now() - t0 };
+                d.onStep?.([...logs, entry], resume);
+                return entry;
+              });
+              logs.push(log);
+              outputs[st.id] = log.output!;
+              continue;
+            } catch (error) {
+              results.length = resultCount;
+              throw error;
+            }
+          }
+          out = await step(st, setInput, beforeSend);
           outputs[st.id] = out;
           if (logOutput(out) !== out) {
             const size = JSON.stringify(out).length;
@@ -251,10 +291,14 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
               resumeBytes += size;
             }
           }
-          logs.push({ id: st.id, type: st.type, status: "ok", input: fit(input), output: logOutput(out), ms: d.now() - t0 });
+          logs.push({ id: st.id, type: st.type, status: "ok", input: fit(input), output: logOutput(out), ms: d.now() - t0,
+            ...(deliveryId ? { deliveryId, delivery: "confirmed" as const } : {}) });
         } catch (e) {
-          const err = e instanceof StepError ? e : new StepError(e instanceof Error ? e.message : String(e));
-          logs.push({ id: st.id, type: st.type, status: "error", input: fit(input), output: err.output, error: err.message, ms: d.now() - t0 });
+          let err = e instanceof StepError ? e : new StepError(e instanceof Error ? e.message : String(e));
+          const uncertain = !!deliveryId && (!(e instanceof StepError) || (err.retry && err.output?.status !== 429) || err.output?.status === 408);
+          if (uncertain) err = new StepError("Delivery is uncertain. Check the provider before starting a new run.", false, err.output);
+          logs.push({ id: st.id, type: st.type, status: "error", input: fit(input), output: err.output, error: err.message, ms: d.now() - t0,
+            ...(deliveryId ? { deliveryId, delivery: uncertain ? "uncertain" as const : "rejected" as const } : {}) });
           d.onStep?.(logs, resume);
           return err;
         }
@@ -270,6 +314,7 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
 
   const err = await runAll(config.steps);
   if (!err) return { status: "succeeded", steps: logs, error: null, nextAt: null, results, resume };
+  if (err === paused && !run.test) return { status: "waiting_retry", paused: true, steps: logs, error: err.message, nextAt: d.now(), results, resume };
   if (err.retry && !run.test && run.attempt < LIMITS.retryDelays.length) return { status: "waiting_retry", steps: logs, error: err.message, nextAt: d.now() + LIMITS.retryDelays[run.attempt], results, resume };
   return { status: "failed", steps: logs, error: err.message, nextAt: null, results, resume };
 }

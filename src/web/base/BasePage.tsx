@@ -11,7 +11,7 @@ import { Avatar, Button, Icon, Logo, Menu, Spinner, type MenuItem } from "../ui"
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useWorkspaceUrl } from "./useWorkspaceUrl";
 import { workspaceRoute } from "../router";
-import { patch } from "../api";
+import { patch, post } from "../api";
 import { toast, toastError } from "../toast";
 import { listAutomations } from "../auto/api";
 import "./base.css";
@@ -132,7 +132,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
 
   const [autoAlert, setAutoAlert] = useState(false);
   useEffect(() => {
-    if (client.info.role === "viewer") return;
+    if (!client.canEditSchema) return;
     const check = () => listAutomations(client.baseId).then(d => setAutoAlert(d.automations.some(a => !!a.disabledReason))).catch(() => undefined);
     check();
     return client.onAutomations(check);
@@ -188,7 +188,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         {
           label: "Rename dashboard",
           icon: "edit",
-          disabled: !client.writable,
+          disabled: !client.canEditSchema,
           onClick: () => {
             const name = window.prompt("Dashboard name", d.name);
             if (name?.trim()) client.schemaOp({ op: "updateDashboard", dashboardId: d.id, name }).catch(toastError);
@@ -199,7 +199,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           label: "Delete dashboard",
           icon: "trash",
           danger: true,
-          disabled: !client.writable,
+          disabled: !client.canEditSchema,
           onClick: () => {
             if (!window.confirm(`Delete the dashboard "${d.name}"? Records are not deleted.`)) return;
             client.schemaOp({ op: "deleteDashboard", dashboardId: d.id }).then(() => go(schema.tables[0].id)).catch(toastError);
@@ -238,7 +238,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         {
           label: "Rename table",
           icon: "edit",
-          disabled: !client.writable,
+          disabled: !client.canEditSchema,
           onClick: () => {
             const name = window.prompt("Table name", t.name);
             if (name?.trim()) client.schemaOp({ op: "updateTable", tableId: t.id, name }).catch(toastError);
@@ -250,7 +250,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           label: "Delete table",
           icon: "trash",
           danger: true,
-          disabled: !client.writable || schema.tables.length <= 1,
+          disabled: !client.canEditSchema || schema.tables.length <= 1,
           onClick: () => {
             if (!window.confirm(`Delete the table "${t.name}" and all of its records? This cannot be undone.`)) return;
             client.schemaOp({ op: "deleteTable", tableId: t.id }).then(() => go(schema.tables.find(x => x.id !== t.id)!.id)).catch(toastError);
@@ -267,7 +267,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         {
           label: "Rename view",
           icon: "edit",
-          disabled: !client.writable,
+          disabled: !client.canEditSchema,
           onClick: () => {
             const name = window.prompt("View name", v.name);
             if (name?.trim()) client.schemaOp({ op: "updateView", viewId: v.id, patch: { name } }).catch(toastError);
@@ -276,7 +276,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         {
           label: "Duplicate view",
           icon: "copy",
-          disabled: !client.writable,
+          disabled: !client.canEditSchema,
           onClick: () => client.schemaOp({ op: "createView", tableId: v.tableId, view: { name: v.name + " copy", type: v.type, config: v.config } }).then(r => { if (r.id) return go(v.tableId, r.id); }).catch(toastError),
         },
         "sep",
@@ -284,7 +284,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           label: "Delete view",
           icon: "trash",
           danger: true,
-          disabled: !client.writable || views.length <= 1,
+          disabled: !client.canEditSchema || views.length <= 1,
           onClick: () => {
             if (!window.confirm(`Delete the view "${v.name}"? Records are not deleted.`)) return;
             client.schemaOp({ op: "deleteView", viewId: v.id }).then(() => go(v.tableId)).catch(toastError);
@@ -295,6 +295,8 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
 
   const others = client.presence.filter(p => p.userId !== client.info.me.id).reduce<typeof client.presence>((acc, p) => (acc.some(x => x.userId === p.userId) ? acc : [...acc, p]), []);
   const jobs = schema.jobs ?? [];
+  const stale = new Set(jobs.flatMap(j => j.staleFields ?? []));
+  const staleNames = schema.fields.filter(f => stale.has(f.id)).map(f => f.name);
 
   return (
     <div className="base-page">
@@ -303,7 +305,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         <input
           className="base-name"
           value={baseName}
-          disabled={!client.writable}
+          disabled={!client.canEditSchema}
           onChange={e => setBaseName(e.target.value)}
           onBlur={() => {
             if (baseName.trim() && baseName !== client.info.base.name) {
@@ -316,8 +318,13 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         {!client.writable && <span className="badge">Read only</span>}
         <div className="grow" />
         {jobs.length > 0 && (
-          <span className="job-pill" title={jobs.map(j => j.label).join(", ")}>
-            <Spinner size={12} /> {jobs[0].label}{jobs[0].total > 0 ? ` ${Math.min(100, Math.round((jobs[0].done / jobs[0].total) * 100))}%` : ""}
+          <span className="job-pill" role="status" title={[...jobs.map(j => j.label), ...staleNames].join(", ")}>
+            {!jobs[0].error && <Spinner size={12} />}
+            {staleNames.length > 0 && `Stale values in ${staleNames.length} ${staleNames.length === 1 ? "field" : "fields"}. `}
+            {jobs[0].error ?? jobs[0].label}{jobs[0].total > 0 ? ` ${Math.min(100, Math.floor((jobs[0].done / jobs[0].total) * 100))}%` : ""}
+            {jobs[0].error && jobs[0].retryAt === null && client.canEditSchema && (
+              <button className="link-btn" onClick={() => post(`/api/bases/${client.baseId}/jobs/${jobs[0].id}/retry`).catch(toastError)}>Retry</button>
+            )}
           </span>
         )}
         <span className={"conn-dot" + (client.connected ? " on" : "")} title={client.connected ? "Live" : "Reconnecting"} />
@@ -326,7 +333,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         </div>
         <button className="icon-btn" onClick={() => client.undo()} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
         <button className="icon-btn" onClick={() => client.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
-        {client.info.role !== "viewer" && (
+        {client.canEditSchema && (
           <Link to="/base/$baseId/automations" params={{ baseId: client.baseId }} className={"btn btn-sm auto-link" + (automations ? " active" : "")}>
             <Icon name="bolt" size={14} /> Automations
             {autoAlert && <span className="alert-dot" title="An automation was switched off after repeated failures" />}
@@ -353,7 +360,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
             )}
           </div>
         ))}
-        {client.writable && (
+        {client.canEditSchema && (
           <button
             className="table-add"
             onClick={e =>
@@ -377,7 +384,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         <div className="base-body">
           <main className="view-main">
             <Suspense fallback={<div className="center-page"><Spinner /></div>}>
-              <AutomationsPage client={client} automationId={automationId} />
+              {client.canEditSchema ? <AutomationsPage client={client} automationId={automationId} /> : <p>Creator access is required to manage automations.</p>}
             </Suspense>
           </main>
         </div>
@@ -405,7 +412,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
                   <button className="icon-btn view-menu" onClick={e => viewMenu(e.currentTarget, v)} aria-label="View options"><Icon name="dots" size={14} /></button>
                 </div>
               ))}
-              {client.writable && (
+              {client.canEditSchema && (
                 <>
                   <div className="sidebar-title">Create</div>
                   {(["grid", "kanban", "calendar", "timeline", "gallery", "form"] as ViewType[]).map(t => (
@@ -467,8 +474,8 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         />
       )}
       {menu && <Menu anchor={menu.anchor} items={menu.items} onClose={() => setMenu(null)} />}
-      {dialog === "csv" && <ImportCsv client={client} onClose={() => setDialog(null)} />}
-      {dialog === "airtable" && <ImportAirtable client={client} onClose={() => { setDialog(null); void navigate({ to: ".", search: prev => ({ ...prev, import: undefined }), replace: true }); }} />}
+      {client.canEditSchema && dialog === "csv" && <ImportCsv client={client} onClose={() => setDialog(null)} />}
+      {client.canEditSchema && dialog === "airtable" && <ImportAirtable client={client} onClose={() => { setDialog(null); void navigate({ to: ".", search: prev => ({ ...prev, import: undefined }), replace: true }); }} />}
       <ToastOnJobs client={client} />
     </div>
   );

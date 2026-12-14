@@ -1,5 +1,7 @@
 // Thin fetch wrapper for the Rowflare Worker API.
 import type { Member, Role, Schema } from "../shared/types";
+import type { WorkspaceInfo } from "../shared/workspaces";
+export type { WorkspaceInfo } from "../shared/workspaces";
 
 /** A plan limit the request ran into (answered with 402). */
 export interface LimitInfo {
@@ -9,7 +11,7 @@ export interface LimitInfo {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public limit?: LimitInfo) {
+  constructor(public status: number, message: string, public limit?: LimitInfo, public requestId?: string, public code?: string) {
     super(message);
   }
 }
@@ -30,7 +32,12 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   } catch {
     data = text;
   }
-  if (!res.ok) throw new ApiError(res.status, (data && data.error) || res.statusText || "Request failed", data?.limit);
+  if (!res.ok) {
+    const error = data?.error;
+    const message = typeof error === "string" ? error : error?.message;
+    throw new ApiError(res.status, message || res.statusText || "Request failed", data?.limit ?? error?.details?.limit,
+      res.headers.get("x-request-id") ?? error?.requestId, error?.code);
+  }
   return data as T;
 }
 
@@ -42,12 +49,6 @@ export const del = <T = any>(path: string) => api<T>("DELETE", path);
 export interface Me {
   user: { id: string; email: string; name: string; emailVerified?: boolean; instanceAdmin?: boolean } | null;
   workspaces: WorkspaceInfo[];
-}
-
-export interface WorkspaceInfo {
-  id: string;
-  name: string;
-  role: Role;
 }
 
 export interface AppConfig {
@@ -70,6 +71,7 @@ export interface BaseInfo {
   base: { id: string; workspace_id: string; name: string; color: string };
   role: Role;
   writable: boolean;
+  restricted?: boolean;
   schema: Schema;
   members: Member[];
   me: { id: string; email: string; name: string };

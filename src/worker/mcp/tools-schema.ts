@@ -44,7 +44,7 @@ export function registerSchemaTools(server: McpServer, c: AppContext) {
       annotations: WRITE,
     },
     guard(async (args: { baseId: string; name: string; fields?: FieldSpec[] }) => {
-      const a = await baseAccess(c, args.baseId, "write");
+      const a = await baseAccess(c, args.baseId, "schema");
       const specs = args.fields ?? [];
       if (specs.length && isComplex(specs[0])) throw new HttpError(422, "The first field is the primary field and must be a plain type such as text, number or date; link, lookup, rollup and formula fields cannot come first");
       let schema = await a.stub.schema();
@@ -77,7 +77,7 @@ export function registerSchemaTools(server: McpServer, c: AppContext) {
     "update_table",
     { title: "Update table", description: "Rename a table or change its primary field.", inputSchema: { baseId: z.string(), table, name: z.string().optional(), primaryField: z.string().optional() }, annotations: WRITE },
     guard(async (args: { baseId: string; table: string; name?: string; primaryField?: string }) => {
-      const t = await loadTable(c, args.baseId, args.table, "write");
+      const t = await loadTable(c, args.baseId, args.table, "schema");
       const primaryFieldId = args.primaryField ? fieldOf(t.fields, args.primaryField, t.table.name).id : undefined;
       const { schema } = await op(t.a, { op: "updateTable", tableId: t.table.id, name: args.name, primaryFieldId });
       return { table: describeTable(schema, schema.tables.find(x => x.id === t.table.id)!) };
@@ -88,7 +88,7 @@ export function registerSchemaTools(server: McpServer, c: AppContext) {
     "delete_table",
     { title: "Delete table", description: "Permanently delete a table, its records, and link fields in other tables that point at it.", inputSchema: { baseId: z.string(), table }, annotations: DELETE },
     guard(async (args: { baseId: string; table: string }) => {
-      const t = await loadTable(c, args.baseId, args.table, "write");
+      const t = await loadTable(c, args.baseId, args.table, "schema");
       await op(t.a, { op: "deleteTable", tableId: t.table.id });
       return { deleted: t.table.id };
     }),
@@ -102,7 +102,7 @@ export function registerSchemaTools(server: McpServer, c: AppContext) {
         "Add a field to a table. Formulas use field names in braces. A pathLookup field collects the records of targetTable that this record reaches through any chain of links, to any depth, following each link's dependsOn direction; filter it with empty to find records with no such chain (for example emails never used on a platform).",
       inputSchema: { baseId: z.string(), table, field: fieldSpecSchema }, annotations: WRITE },
     guard(async (args: { baseId: string; table: string; field: FieldSpec }) => {
-      const t = await loadTable(c, args.baseId, args.table, "write");
+      const t = await loadTable(c, args.baseId, args.table, "schema");
       const s = args.field;
       checkSpec(s.type, s.options);
       const res = await op(t.a, { op: "createField", tableId: t.table.id, field: { name: s.name, type: s.type, description: s.description, options: toFieldOptions(t.schema, t.table.id, s.options, undefined, await servicesFor(t.a.base.workspace_id, [s])) } });
@@ -120,7 +120,7 @@ export function registerSchemaTools(server: McpServer, c: AppContext) {
       annotations: { ...WRITE, destructiveHint: true },
     },
     guard(async (args: { baseId: string; table: string; field: string; name?: string; type?: FieldSpec["type"]; description?: string; options?: FieldSpecOptions }) => {
-      const t = await loadTable(c, args.baseId, args.table, "write");
+      const t = await loadTable(c, args.baseId, args.table, "schema");
       const f = fieldOf(t.fields, args.field, t.table.name);
       checkSpec(args.type ?? (f.type as FieldSpec["type"]), args.options);
       const options = args.options ? toFieldOptions(t.schema, t.table.id, args.options, f, args.options.ai ? await listServices(c.env, t.a.base.workspace_id, Date.now()) : []) : undefined;
@@ -133,7 +133,7 @@ export function registerSchemaTools(server: McpServer, c: AppContext) {
     "delete_field",
     { title: "Delete field", description: "Permanently delete a field and its values. Deleting a link field also deletes its inverse.", inputSchema: { baseId: z.string(), table, field: z.string() }, annotations: DELETE },
     guard(async (args: { baseId: string; table: string; field: string }) => {
-      const t = await loadTable(c, args.baseId, args.table, "write");
+      const t = await loadTable(c, args.baseId, args.table, "schema");
       const f = fieldOf(t.fields, args.field, t.table.name);
       await op(t.a, { op: "deleteField", fieldId: f.id });
       return { deleted: f.id };
@@ -149,7 +149,7 @@ export function registerSchemaTools(server: McpServer, c: AppContext) {
       annotations: WRITE,
     },
     guard(async (args: { baseId: string; table: string; name: string; type: ViewType } & ViewOptionsInput) => {
-      const t = await loadTable(c, args.baseId, args.table, "write");
+      const t = await loadTable(c, args.baseId, args.table, "schema");
       const res = await op(t.a, { op: "createView", tableId: t.table.id, view: { name: args.name, type: args.type, config: toViewConfig(t, args, args.type) } });
       return { view: describeView(res.schema.views.find(v => v.id === res.id)!, res.schema) };
     }),
@@ -159,7 +159,7 @@ export function registerSchemaTools(server: McpServer, c: AppContext) {
     "update_view",
     { title: "Update view", description: "Rename a view or change its filter, sort, hidden fields or type-specific settings. Settings you leave out are kept; null clears one.", inputSchema: { baseId: z.string(), table, view: z.string(), name: z.string().optional(), ...viewOptionsShape }, annotations: WRITE },
     guard(async (args: { baseId: string; table: string; view: string; name?: string } & ViewOptionsInput) => {
-      const t = await loadTable(c, args.baseId, args.table, "write");
+      const t = await loadTable(c, args.baseId, args.table, "schema");
       const v = viewOf(t, args.view);
       const { schema } = await op(t.a, { op: "updateView", viewId: v.id, patch: { name: args.name, config: toViewConfig(t, args, v.type) } });
       return { view: describeView(schema.views.find(x => x.id === v.id)!, schema) };

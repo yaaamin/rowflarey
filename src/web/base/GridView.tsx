@@ -115,6 +115,14 @@ export interface GridHandlers {
   onInsertField: (anchor: DOMRect, position: { afterFieldId?: string; beforeFieldId?: string }) => void;
 }
 
+// Glide copies the starting cell into its edit overlay. Keep the revision
+// with that draft instead of reading a newer cache entry at commit time.
+type DraftCell = EditableGridCell & { sourceId?: number; sourceField?: string; revision?: number };
+
+function draftRevision(cell: DraftCell, id: number, field: string) {
+  return cell.sourceId === id && cell.sourceField === field ? cell.revision : undefined;
+}
+
 interface PopoverEdit {
   rowId: number;
   field: Field;
@@ -241,7 +249,9 @@ export default function GridView({ client, view, search, handlers }: { client: B
       const rec = client.row(tableId, id);
       const cell = toGridCell(f, rec, writable, client.members, wrapText, client.buttonBusy.has(`${f.id}:${id}`));
       const st = f.options.ai ? rec?.ai?.[f.id] : undefined;
-      return st ? aiCell(cell, st) : cell;
+      const result = st ? aiCell(cell, st) : cell;
+      const draft = writable && rec ? { ...result, sourceId: id, sourceField: f.id, revision: rec.revision } : result;
+      return draft;
     },
     // Recreated on every client version so the grid redraws changed rows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -314,7 +324,7 @@ export default function GridView({ client, view, search, handlers }: { client: B
   };
 
   const write = useCallback(
-    (updates: { id: number; cells: Cells }[], typecast = false, label?: string) => {
+    (updates: { id: number; cells: Cells; revision?: number }[], typecast = false, label?: string) => {
       if (!writable || !updates.length) return;
       client.updateCells(tableId, updates, { typecast, label });
     },
@@ -328,7 +338,7 @@ export default function GridView({ client, view, search, handlers }: { client: B
       if (!f || id === undefined || COMPUTED_TYPES.has(f.type)) return;
       const v = valueFromCell(cell);
       if (v === undefined) return;
-      write([{ id, cells: { [f.id]: v } }]);
+      write([{ id, cells: { [f.id]: v }, revision: draftRevision(cell, id, f.id) }]);
     },
     [fields, rowIds, write],
   );
@@ -346,7 +356,9 @@ export default function GridView({ client, view, search, handlers }: { client: B
         cells[f.id] = v;
         byRow.set(id, cells);
       }
-      write([...byRow].map(([id, cells]) => ({ id, cells })), false, list.length > 1 ? "Fill" : "Edit");
+      write([...byRow].map(([id, cells]) => ({
+        id, cells, revision: list.length === 1 ? draftRevision(list[0].value, id, Object.keys(cells)[0]) : undefined,
+      })), false, list.length > 1 ? "Fill" : "Edit");
       return true;
     },
     [fields, rowIds, write],
@@ -479,10 +491,10 @@ export default function GridView({ client, view, search, handlers }: { client: B
       setMenu({
         anchor,
         items: [
-          { label: "Edit field", icon: "edit", disabled: !writable, onClick: () => handlers.onEditField(f.id, anchor) },
+          { label: "Edit field", icon: "edit", disabled: !client.canEditSchema, onClick: () => handlers.onEditField(f.id, anchor) },
           ...(f.options.ai ? aiHeaderItems(client, tableId, f, writable, aiProblem(f)) : []),
-          { label: "Insert left", icon: "plus", disabled: !writable || primary, onClick: () => handlers.onInsertField(anchor, { beforeFieldId: f.id }) },
-          { label: "Insert right", icon: "plus", disabled: !writable, onClick: () => handlers.onInsertField(anchor, { afterFieldId: f.id }) },
+          { label: "Insert left", icon: "plus", disabled: !client.canEditSchema || primary, onClick: () => handlers.onInsertField(anchor, { beforeFieldId: f.id }) },
+          { label: "Insert right", icon: "plus", disabled: !client.canEditSchema, onClick: () => handlers.onInsertField(anchor, { afterFieldId: f.id }) },
           "sep",
           ...(f.type === "pathLookup"
             ? (pathProblem(f) ? [{ label: `${pathProblem(f)}. Its cells stay empty.`, icon: "x", disabled: true, onClick: () => undefined } as MenuItem] : [])
@@ -512,7 +524,7 @@ export default function GridView({ client, view, search, handlers }: { client: B
             label: "Delete field",
             icon: "trash",
             danger: true,
-            disabled: !writable || primary,
+            disabled: !client.canEditSchema || primary,
             onClick: () => {
               if (!window.confirm(`Delete the field "${f.name}"? This cannot be undone.`)) return;
               client.schemaOp({ op: "deleteField", fieldId: f.id }).catch(e => toast(String(e.message ?? e), "error"));
@@ -781,7 +793,7 @@ export default function GridView({ client, view, search, handlers }: { client: B
         trailingRowOptions={writable ? { hint: "Click to add record", sticky: false, tint: true } : undefined}
         onRowAppended={writable ? onRowAppended : undefined}
         rightElement={
-          writable ? (
+          client.canEditSchema ? (
             <button className="grid-add-col" onClick={e => handlers.onInsertField(e.currentTarget.getBoundingClientRect(), {})} aria-label="Add field">
               <Icon name="plus" />
             </button>

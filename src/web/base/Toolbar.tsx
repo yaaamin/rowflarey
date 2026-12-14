@@ -90,7 +90,7 @@ function SharePanel({ client, view, anchor, onClose }: { client: BaseClient; vie
       <div className="share-panel">
         <div className="share-panel-title">Read-only link</div>
         <div className="muted small">
-          {url ? "Anyone with this link can see this view's records and visible fields, without an account. They cannot edit anything." : "Create a link so anyone can see this view without an account. Hidden fields and filtered-out records stay private."}
+          {client.info.restricted ? "Public links are paused while this base is restricted." : url ? "Anyone with this link can see this view's records and visible fields, without an account. They cannot edit anything." : "Create a link so anyone can see this view without an account. Hidden fields and filtered-out records stay private."}
         </div>
         {url === undefined ? (
           <Spinner size={14} />
@@ -101,13 +101,13 @@ function SharePanel({ client, view, anchor, onClose }: { client: BaseClient; vie
               <Button small icon="copy" onClick={() => { copyText(url); toast("Link copied"); }}>Copy</Button>
               <Button small icon="expand" onClick={() => window.open(url, "_blank", "noopener")}>Open</Button>
               <div className="grow" />
-              {client.writable && <Button small variant="danger" disabled={busy} onClick={disable}>Disable link</Button>}
+              {client.canEditSchema && <Button small variant="danger" disabled={busy} onClick={disable}>Disable link</Button>}
             </div>
           </>
-        ) : client.writable ? (
+        ) : client.canEditSchema && !client.info.restricted ? (
           <Button small variant="primary" icon="link" disabled={busy} onClick={create}>Create link</Button>
         ) : (
-          <div className="muted small">Only editors can create a link.</div>
+          !client.info.restricted && <div className="muted small">Creator access is required to create a link.</div>
         )}
       </div>
     </Popover>

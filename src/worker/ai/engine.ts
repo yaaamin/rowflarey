@@ -82,7 +82,7 @@ export class AiEngine {
     const results: MutationResult[] = [];
     const running: Promise<void>[] = [];
     const key = (e: QueueEntry) => `${e.tableId}:${e.fieldId}:${e.rowId}`;
-    while (now() - start < AI_LIMITS.alarmBudget) {
+    while (now() - start < AI_LIMITS.alarmBudget && !store.computing()) {
       const free = AI_LIMITS.concurrency - running.length;
       const next = free > 0 ? queue.due(now(), free + busy.size).filter(e => !busy.has(key(e))).slice(0, free) : [];
       if (!next.length && !running.length) break;
@@ -175,14 +175,20 @@ export class AiEngine {
     }
     // The cell may have been edited, re-queued, stopped or deleted while the model was thinking.
     if (!current() || !store.maybeField(f.id)) return;
+    if (!store.aiInputsCurrent(f, row)) {
+      queue.enqueue(e.tableId, e.fieldId, [e.rowId], now() + AI_LIMITS.debounce, !!e.manual);
+      return;
+    }
     const parsed = parseAnswer(f, answer);
     if (!parsed.ok) {
       queue.setState(e.tableId, e.fieldId, e.rowId, "error", parsed.error);
       return void queue.drop(e);
     }
-    queue.drop(e);
-    results.push(store.updateRows(AI_ACTOR, e.tableId, [{ id: e.rowId, cells: { [f.id]: parsed.value } }]));
-    // A cut prompt still counts as done; the preview reports the cut.
-    queue.setState(e.tableId, e.fieldId, e.rowId, "done", null, built.hash);
+    results.push(store.atomic(() => {
+      const result = store.updateRows(AI_ACTOR, e.tableId, [{ id: e.rowId, revision: row.revision, cells: { [f.id]: parsed.value } }]);
+      queue.drop(e);
+      queue.setState(e.tableId, e.fieldId, e.rowId, "done", null, built.hash);
+      return result;
+    }));
   }
 }

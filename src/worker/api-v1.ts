@@ -1,9 +1,10 @@
 // Public REST API, modeled on the Airtable Web API so existing scripts port easily.
 // Auth: `Authorization: Bearer <personal access token>` (or the app session).
 import { Hono } from "hono";
+import { permissionLevel } from "../shared/permissions";
 import type { Env } from "./env";
 import type { SortSpec } from "../shared/types";
-import { baseAccess, HttpError, type AppContext, type Vars } from "./access";
+import { accessibleBases, baseAccess, HttpError, type AppContext, type Vars } from "./access";
 import { fieldsAfter, fieldsOf, filterIdsByFormula, inCells, loadTable, resolveField, toRecord, unwrap } from "./records";
 
 export const apiV1 = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -27,10 +28,8 @@ apiV1.get("/bases", async c => {
   c.header("Cache-Control", "private, no-store");
   const user = c.get("user");
   if (!user) throw new HttpError(401, "Authentication required");
-  const { results } = await c.env.DB.prepare("SELECT b.id, b.name, m.role FROM bases b JOIN members m ON m.workspace_id = b.workspace_id WHERE m.user_id = ? ORDER BY b.created_at")
-    .bind(user.id)
-    .all<{ id: string; name: string; role: string }>();
-  return c.json({ bases: results.map(b => ({ id: b.id, name: b.name, permissionLevel: b.role === "viewer" ? "read" : b.role === "owner" ? "create" : "edit" })) });
+  const bases = await accessibleBases(c);
+  return c.json({ bases: bases.map(b => ({ id: b.id, name: b.name, permissionLevel: permissionLevel(b.role) })) });
 });
 
 apiV1.get("/bases/:base/tables", async c => {

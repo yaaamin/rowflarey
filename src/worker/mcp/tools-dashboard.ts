@@ -57,7 +57,7 @@ interface Ctx {
 }
 
 async function ctxFor(c: AppContext, baseId: string, need: "read" | "write"): Promise<Ctx> {
-  const a = await baseAccess(c, baseId, need);
+  const a = await baseAccess(c, baseId, need === "write" ? "schema" : "read");
   const members = new Map((await workspaceMembers(c.env, a.base.workspace_id)).map(m => [m.id, m]));
   return { a, schema: await a.stub.schema(), members, origin: new URL(c.req.url).origin };
 }

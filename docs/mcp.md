@@ -10,7 +10,7 @@ Every Rowflare instance serves a Model Context Protocol endpoint at `https://<yo
 
 ## Create a token
 
-Open **Settings, API tokens** and create a token. It acts as you: in workspaces where you are a viewer, only the read tools succeed; write and schema tools return a "read-only access" error. Delete the token to revoke access.
+Open **Settings > API tokens**. Select a workspace, optionally one base, an access level and an expiry. Choose `read` for discovery and queries, `write` for record changes or `schema` for schema, dashboard and automation changes. Your current permanent membership and base restrictions still apply. Delete the token to revoke access.
 
 ## Connect a client
 
@@ -58,7 +58,7 @@ Tables, fields, views and select options are addressed by name (case-insensitive
 | `get_dashboard` | A dashboard's widgets with their settings (table and field names) and each widget's current numbers over all time | |
 | `create_dashboard` | New dashboard, optionally with widgets | |
 | `update_dashboard` | Rename a dashboard; add, change, move or remove widgets | yes (`remove` deletes widgets) |
-| `list_automations` | Automations of a base with their trigger type, whether they are on, and their last run (editors and owners) | |
+| `list_automations` | Automations of a base with their trigger type, whether they are on, and their last run with creator, admin or owner access | |
 | `get_automation` | An automation's trigger and steps with table and field names, its webhook URL, and its last 20 runs | |
 | `create_automation` | New automation from a trigger and steps; starts switched off unless `enabled` is true | |
 | `update_automation` | Rename, switch on or off, or replace the trigger or the steps | yes (replaced steps are gone) |

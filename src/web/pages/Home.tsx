@@ -1,17 +1,15 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { del, get, getConfig, patch, post, type AppConfig, type Me, type WorkspaceInfo } from "../api";
+import { useEffect, useState, type FormEvent } from "react";
+import { Menu } from "@base-ui/react/menu";
+import { ApiError, del, get, getConfig, patch, post, type AppConfig, type Me, type WorkspaceInfo } from "../api";
+import type { BaseRow } from "../../shared/workspaces";
+import { can } from "../../shared/permissions";
+import { BasePrivacy } from "./BasePrivacy";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Avatar, Button, confirmDialog, Empty, Icon, Logo, Menu, Modal, Spinner, type MenuItem } from "../ui";
+import { Avatar, Button, confirmDialog, Icon, Logo, Modal, Spinner } from "../ui";
 import { toastError } from "../toast";
 import { fmtUsage, limitOf, setLimitContext, upgradeTarget } from "../limits";
 import "./pages.css";
-
-interface BaseRow {
-  id: string;
-  name: string;
-  color: string;
-  created_at: number;
-}
+import styles from "./Home.module.css";
 
 const WS_KEY = "rowflare:workspace";
 
@@ -43,51 +41,42 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
-  const [wsId, setWsId] = useState<string | null>(null);
-  const [bases, setBases] = useState<BaseRow[] | null>(null);
-  const [wsMenu, setWsMenu] = useState<HTMLElement | null>(null);
-  const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
-  const [modal, setModal] = useState<null | "newWorkspace" | { newBase: string } | { rename: BaseRow }>(null);
-
-  const loadMe = useCallback(async (select?: string) => {
-    const m = await get<Me>("/api/auth/me");
-    if (!m.user) return navigate({ to: "/login", replace: true });
-    setMe(m);
-    const pick = [select, readStored()].find(id => id && m.workspaces.some(w => w.id === id)) ?? m.workspaces[0]?.id ?? null;
-    setWsId(pick);
-    if (pick) store(pick);
-  }, [navigate]);
-
-  useEffect(() => { loadMe(workspaceId).catch(toastError); }, [loadMe, workspaceId]);
-  useEffect(() => { getConfig().then(setConfig).catch(toastError); }, []);
+  const [failure, setFailure] = useState<Error | null>(null);
+  const [configFailed, setConfigFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const retry = () => {
+    setMe(null);
+    setAttempt(n => n + 1);
+  };
 
   useEffect(() => {
-    if (!wsId) return;
-    const w = me?.workspaces.find(x => x.id === wsId);
-    if (w) setLimitContext(w.id, w.role);
-    setBases(null);
     let live = true;
-    get<BaseRow[]>(`/api/workspaces/${wsId}/bases`)
-      .then(b => live && setBases(b))
-      .catch(e => {
-        toastError(e);
-        if (live) setBases([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [wsId]);
+    setFailure(null);
+    setConfigFailed(false);
+    get<Me>("/api/auth/me").then(account => {
+      if (!live) return;
+      if (!account.user) void navigate({ to: "/login", replace: true });
+      else setMe(account);
+    }).catch(error => { if (live) setFailure(error); });
+    getConfig().then(value => { if (live) setConfig(value); }).catch(() => { if (live) setConfigFailed(true); });
+    return () => { live = false; };
+  }, [attempt, navigate]);
 
-  if (!me?.user) return <div className="center-page"><Spinner size={24} /></div>;
+  const [storedId, setStoredId] = useState(readStored);
+  const selected = workspaceId ?? storedId;
+  const ws = me?.workspaces.find(w => w.id === selected) ?? (workspaceId ? undefined : me?.workspaces[0]);
+  useEffect(() => {
+    if (!ws) return;
+    store(ws.id);
+    setStoredId(ws.id);
+    setLimitContext(ws.id, ws.role);
+  }, [ws]);
+
+  if (failure) return <main className={`${styles.page} center-page`}><LoadError error={failure} title="Could not load your workspaces" retry={retry} /></main>;
+  if (!me?.user) return <main className={`${styles.page} center-page`}><Spinner size={24} /></main>;
   const user = me.user;
-  const ws = me.workspaces.find(w => w.id === wsId) ?? null;
-  const canEdit = !!ws && ws.role !== "viewer";
-
-  const selectWs = (id: string) => {
-    setWsId(id);
-    store(id);
-    if (workspaceId) void navigate({ to: "/", search: { ws: id }, replace: true });
-  };
+  const selectWs = (id: string) => navigate({ to: "/", search: { ws: id } });
 
   const logout = async () => {
     try {
@@ -98,113 +87,135 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
     navigate({ to: "/login" });
   };
 
-  const removeBase = async (b: BaseRow) => {
-    if (!confirmDialog(`Delete "${b.name}"? All tables, records and attachments in it are deleted permanently.`)) return;
-    try {
-      await del(`/api/bases/${b.id}`);
-      setBases(list => list?.filter(x => x.id !== b.id) ?? null);
-    } catch (e) {
-      toastError(e);
-    }
-  };
-
-  const wsItems: (MenuItem | "sep")[] = me.workspaces.map(w => ({ label: w.name, icon: w.id === wsId ? "check" : "table", onClick: () => selectWs(w.id) }));
-  wsItems.push("sep", { label: "New workspace", icon: "plus", onClick: () => setModal("newWorkspace") });
-
   return (
-    <div className="app-page">
-      <header className="topbar">
-        <Link to="/" className="brand"><Logo size={24} /> <span className="brand-text">Rowflare</span></Link>
-        {ws && (
-          <>
-            <span className="topbar-sep" />
-            <button className="ws-switch" onClick={e => setWsMenu(e.currentTarget)} aria-haspopup="menu" aria-expanded={!!wsMenu} aria-label={`Workspace: ${ws.name}. Switch workspace`}>
-              <span className="ws-switch-name">{ws.name}</span>
-              <Icon name="chevron" size={14} />
-            </button>
-          </>
-        )}
-        <span className="grow" />
-        <button className="avatar-btn" onClick={e => setUserMenu(e.currentTarget)} aria-haspopup="menu" aria-expanded={!!userMenu} aria-label="Account menu">
-          <Avatar name={user.name} size={30} title={user.email || user.name} />
-        </button>
+    <div className={styles.page}>
+      <header className={styles.bar}>
+        <Link to="/" className={styles.brand} aria-label="Rowflare home"><Logo size={24} /><span>Rowflare</span></Link>
+        {me.workspaces.length > 0 && <Menu.Root>
+          <Menu.Trigger className={styles.switcher} aria-label={`Switch workspace: ${ws?.name ?? "Choose workspace"}`}>
+            <span>{ws?.name ?? "Choose workspace"}</span><Icon name="chevron" size={14} />
+          </Menu.Trigger>
+          <Popup align="start">
+            {me.workspaces.map(w => <Menu.Item key={w.id} aria-current={w.id === ws?.id} onClick={() => selectWs(w.id)}>
+              <Icon name={w.id === ws?.id ? "check" : "table"} />{w.name}
+            </Menu.Item>)}
+            <Menu.Separator />
+            <Menu.Item onClick={() => setCreating(true)}><Icon name="plus" />New workspace</Menu.Item>
+          </Popup>
+        </Menu.Root>}
+        <Menu.Root>
+          <Menu.Trigger className={styles.account} aria-label="Account menu"><Avatar name={user.name} size={32} title={user.email || user.name} /></Menu.Trigger>
+          <Popup>
+            <Menu.Item onClick={() => navigate({ to: "/settings/$tab", params: { tab: "account" } })}><Icon name="settings" />Account settings</Menu.Item>
+            {user.instanceAdmin && <Menu.Item onClick={() => navigate({ to: "/settings/$tab", params: { tab: "directory" } })}><Icon name="user2" />Instance directory</Menu.Item>}
+            <Menu.Item onClick={logout}><Icon name="logout" />Log out</Menu.Item>
+          </Popup>
+        </Menu.Root>
       </header>
-      {wsMenu && <Menu anchor={wsMenu} items={wsItems} onClose={() => setWsMenu(null)} />}
-      {userMenu && (
-        <Menu
-          anchor={userMenu}
-          onClose={() => setUserMenu(null)}
-          items={[
-            { label: "Settings", icon: "settings", onClick: () => navigate({ to: "/settings/$tab", params: { tab: "account" } }) },
-            "sep",
-            { label: "Log out", icon: "logout", onClick: logout },
-          ]}
-        />
-      )}
-
-      <main className="home-main">
+      <main className={styles.main}>
         {config?.accountMail && user.emailVerified === false && <VerifyBanner email={user.email} />}
-        {ws && bases && <UsageNotice key={ws.id + bases.length} ws={ws} billing={!!config?.billing} />}
-
-        {!ws ? (
-          <Empty title="No workspace yet">
-            <Button variant="primary" icon="plus" onClick={() => setModal("newWorkspace")}>Create a workspace</Button>
-          </Empty>
-        ) : (
-          <>
-            <div className="home-head">
-              <h1>{ws.name}</h1>
-              <span className="role-chip">{ws.role}</span>
-              <span className="grow" />
-              {canEdit && (
-                <Button variant="primary" icon="plus" onClick={() => setModal({ newBase: "blank" })}>New base</Button>
-              )}
+        {configFailed && <div className="banner" role="alert">Could not load workspace options. <Button onClick={retry}>Retry</Button></div>}
+        {ws ? <Directory key={`${ws.id}:${ws.role}`} ws={ws} config={config} retry={retry} /> : (
+          <section className={styles.empty}>
+            <Icon name="table" size={32} />
+            <h1>{workspaceId ? "Workspace unavailable" : "No workspace access"}</h1>
+            <p>{workspaceId ? "This workspace no longer exists or you don't have access to it." : "Ask a workspace owner for an invitation or contact your administrator."}</p>
+            <div className={styles.actions}>
+              {me.workspaces[0] ? <Button onClick={() => selectWs(me.workspaces[0]!.id)}>Open {me.workspaces[0].name}</Button>
+                : <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>Create workspace</Button>}
+              <Link to="/settings/$tab" params={{ tab: "account" }}>Account settings</Link>
             </div>
-            {bases === null ? (
-              <div className="home-loading"><Spinner size={22} /></div>
-            ) : bases.length === 0 ? (
-              <div className="card">
-                <Empty title="No bases yet">
-                  <p className="muted">A base holds related tables, like a project tracker or a CRM.</p>
-                  {canEdit && config && <div className="row" style={{ flexWrap: "wrap", justifyContent: "center" }}>
-                    {config.templates[0] && <Button variant="primary" icon="grid" onClick={() => setModal({ newBase: config.templates[0]!.slug })}>Use a template</Button>}
-                    <Button icon="import" onClick={() => setModal({ newBase: "airtable" })}>Import from Airtable</Button>
-                    <Button icon="plus" onClick={() => setModal({ newBase: "blank" })}>Create a blank base</Button>
-                  </div>}
-                </Empty>
-              </div>
-            ) : (
-              <div className="base-grid">
-                {bases.map(b => (
-                  <BaseCard key={b.id} base={b} canEdit={canEdit} isOwner={ws.role === "owner"} onRename={() => setModal({ rename: b })} onDelete={() => removeBase(b)} />
-                ))}
-                {canEdit && (
-                  <button className="new-base-card" onClick={() => setModal({ newBase: "blank" })}>
-                    <Icon name="plus" /> New base
-                  </button>
-                )}
-              </div>
-            )}
-          </>
+          </section>
         )}
       </main>
-
-      {modal && typeof modal === "object" && "newBase" in modal && ws && config && <NewBaseModal ws={ws} config={config} initialChoice={modal.newBase} onClose={() => setModal(null)} />}
-      {modal === "newWorkspace" && (
+      {creating && (
         <NameModal
           title="New workspace"
           label="Workspace name"
           initial=""
           submitText="Create workspace"
-          onClose={() => setModal(null)}
+          onClose={() => setCreating(false)}
           onSubmit={async name => {
             const r = await post<{ id: string }>("/api/workspaces", { name });
-            await loadMe(r.id);
-            if (workspaceId) await navigate({ to: "/", search: { ws: r.id }, replace: true });
+            retry();
+            await selectWs(r.id);
           }}
         />
       )}
-      {modal && typeof modal === "object" && "rename" in modal && (
+    </div>
+  );
+}
+
+function Popup({ children, align = "end" }: { children: React.ReactNode; align?: "start" | "end" }) {
+  return <Menu.Portal><Menu.Positioner align={align} sideOffset={6} className={styles.positioner}>
+    <Menu.Popup className={styles.popup}>{children}</Menu.Popup>
+  </Menu.Positioner></Menu.Portal>;
+}
+
+function LoadError({ error, title, retry }: { error: Error; title: string; retry: () => void }) {
+  const unavailable = error instanceof ApiError && [403, 404].includes(error.status);
+  return <section role="alert" className={styles.empty}>
+    <h2>{unavailable ? "Workspace unavailable" : title}</h2>
+    <p>{unavailable ? "You may no longer have access. Switch workspaces or refresh your membership." : error.message}</p>
+    {error instanceof ApiError && error.requestId && <small>Request ID: {error.requestId}</small>}
+    <Button onClick={retry}>Try again</Button>
+  </section>;
+}
+
+function Directory({ ws, config, retry }: { ws: WorkspaceInfo; config: AppConfig | null; retry: () => void }) {
+  const [bases, setBases] = useState<BaseRow[] | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [query, setQuery] = useState("");
+  const [modal, setModal] = useState<null | { newBase: string } | { rename: BaseRow } | { access: BaseRow }>(null);
+  useEffect(() => {
+    let live = true;
+    get<BaseRow[]>(`/api/workspaces/${ws.id}/bases`).then(rows => {
+      if (live) setBases(rows);
+    }).catch(err => { if (live) setError(err); });
+    return () => { live = false; };
+  }, [ws.id]);
+
+  const removeBase = async (base: BaseRow) => {
+    if (!confirmDialog(`Delete "${base.name}"? All tables, records and attachments in it are deleted permanently.`)) return;
+    try {
+      await del(`/api/bases/${base.id}`);
+      setBases(list => list?.filter(x => x.id !== base.id) ?? null);
+    } catch (e) { toastError(e); }
+  };
+  if (error) return <LoadError error={error} title="Could not load bases" retry={retry} />;
+  const canEdit = can(ws.role, "createBase");
+  const term = query.trim().toLowerCase();
+  const matches = bases?.filter(base => base.name.toLowerCase().includes(term)) ?? [];
+  return (
+    <div className={styles.directory}>
+      {bases && <UsageNotice key={bases.length} ws={ws} billing={!!config?.billing} />}
+      <div className={styles.heading}>
+        <h1>{ws.name}</h1><span className="role-chip">{ws.role}</span>
+      </div>
+      <div className={styles.toolbar}>
+        <h2>Bases {bases && <span>{bases.length}</span>}</h2>
+        {!!bases?.length && <label className={styles.search}>
+          <Icon name="search" /><input type="search" aria-label="Search bases" placeholder="Search bases" value={query} onChange={e => setQuery(e.target.value)} />
+        </label>}
+        {canEdit && bases && config && <Button variant="primary" icon="plus" onClick={() => setModal({ newBase: "blank" })}>New base</Button>}
+      </div>
+      {!bases ? <div className={styles.empty} role="status"><Spinner size={22} />Loading bases</div>
+        : !bases.length ? <section className={styles.empty}>
+          <Icon name="grid" size={32} /><h2>No bases yet</h2>
+          <p>{canEdit ? "Start with a blank base, a template or your Airtable data." : "Bases will appear here when an editor creates one."}</p>
+          {canEdit && config && <div className={styles.actions}>
+            {config.templates[0] && <Button icon="grid" onClick={() => setModal({ newBase: config.templates[0]!.slug })}>Use a template</Button>}
+            <Button icon="import" onClick={() => setModal({ newBase: "airtable" })}>Import from Airtable</Button>
+          </div>}
+        </section> : !matches.length ? <section className={styles.empty}>
+          <h2 role="status">No matching bases</h2><Button onClick={() => setQuery("")}>Clear search</Button>
+        </section> : <ul className={styles.list} aria-label="Bases">
+          {matches.map(base => <BaseCard key={base.id} base={base} canEdit={canEdit} isOwner={ws.role === "owner"} onAccess={() => setModal({ access: base })} onRename={() => setModal({ rename: base })} onDelete={() => removeBase(base)} />)}
+        </ul>}
+      {modal && "newBase" in modal && config && <NewBaseModal ws={ws} config={config} initialChoice={modal.newBase} onClose={() => setModal(null)} />}
+      {modal && "access" in modal && <BasePrivacy base={modal.access} close={() => setModal(null)} saved={restricted =>
+        setBases(list => list?.map(b => b.id === modal.access.id ? { ...b, restricted } : b) ?? null)} />}
+      {modal && "rename" in modal && (
         <NameModal
           title="Rename base"
           label="Base name"
@@ -221,28 +232,24 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
   );
 }
 
-function BaseCard({ base, canEdit, isOwner, onRename, onDelete }: { base: BaseRow; canEdit: boolean; isOwner: boolean; onRename: () => void; onDelete: () => void }) {
-  const navigate = useNavigate();
-  const [menu, setMenu] = useState<HTMLElement | null>(null);
-  const items: MenuItem[] = [];
-  if (canEdit) items.push({ label: "Rename", icon: "edit", onClick: onRename });
-  if (isOwner) items.push({ label: "Delete base", icon: "trash", danger: true, onClick: onDelete });
+function BaseCard({ base, canEdit, isOwner, onAccess, onRename, onDelete }: { base: BaseRow; canEdit: boolean; isOwner: boolean; onAccess: () => void; onRename: () => void; onDelete: () => void }) {
   return (
-    <div className="base-card">
-      <button className="base-card-main" onClick={() => navigate({ to: "/base/$baseId", params: { baseId: base.id } })}>
-        <span className="base-tile" style={{ background: base.color || "var(--accent-bg)" }} aria-hidden="true">{initials(base.name)}</span>
-        <span className="grow">
-          <span className="base-name">{base.name}</span>
-          <span className="muted small">Created {new Date(base.created_at).toLocaleDateString()}</span>
+    <li className={styles.card}>
+      <Link className={styles.open} to="/base/$baseId" params={{ baseId: base.id }}>
+        <span className={styles.tile} style={{ backgroundColor: base.color }} aria-hidden="true">{initials(base.name)}</span>
+        <span className="grow"><strong title={base.name}>{base.name}</strong>
+          <small>{base.restricted && "Restricted · "}Created {new Date(base.created_at).toLocaleDateString()}</small>
         </span>
-      </button>
-      {items.length > 0 && (
-        <button className="icon-btn" onClick={e => setMenu(e.currentTarget)} aria-label={`Options for ${base.name}`} aria-haspopup="menu" aria-expanded={!!menu}>
-          <Icon name="dots" />
-        </button>
-      )}
-      {menu && <Menu anchor={menu} items={items} onClose={() => setMenu(null)} />}
-    </div>
+      </Link>
+      {canEdit && <Menu.Root>
+        <Menu.Trigger className={styles.options} aria-label={`Options for ${base.name}`}><Icon name="dots" /></Menu.Trigger>
+        <Popup>
+          {isOwner && <Menu.Item onClick={onAccess}><Icon name="user2" />Base access</Menu.Item>}
+          <Menu.Item onClick={onRename}><Icon name="edit" />Rename</Menu.Item>
+          {isOwner && <Menu.Item className={styles.danger} onClick={onDelete}><Icon name="trash" />Delete base</Menu.Item>}
+        </Popup>
+      </Menu.Root>}
+    </li>
   );
 }
 

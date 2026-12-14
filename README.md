@@ -22,7 +22,7 @@ An open-source, Airtable-style database that runs on your own Cloudflare account
 - **Automations**: run steps when records are created, change or start to match conditions, on a schedule, when a date is reached, when an app calls a webhook, or when someone clicks a button. Steps create, update and find records, send HTTP requests and email (Cloudflare Email Service, Resend or SMTP), with an if/otherwise branch, a run log, retries and loop protection.
 - **AI fields**: fill text, choices, numbers, dates or checkboxes from a prompt over other fields and images, with your own key for Anthropic or any OpenAI-compatible service (OpenAI, DeepSeek, Qwen, Kimi, Zhipu, OpenRouter, Gemini, a local Ollama) or Workers AI. Cells update when their inputs change, generate in the background with retries, and can be regenerated or edited by hand. Automations get an "AI generate" step with text or JSON answers.
 - **MCP server** at `/mcp` for Claude, Cursor and other AI clients: read, write, build tables and get grouped totals with a personal access token. See [docs/mcp.md](docs/mcp.md).
-- **Workspaces and roles** (owner, editor, viewer) with unlimited members.
+- **Workspaces and roles** with owner, admin, creator, editor and viewer permissions, restricted bases and scoped API tokens. See the [security model](docs/security-model.md) for upgrade details.
 - **Email verification and password reset** through Cloudflare Email Service, Resend or SMTP.
 - **Templates:** project tracker, CRM, content calendar, bug tracker, inventory.
 
@@ -34,14 +34,12 @@ It deploys on the Cloudflare **Workers Free plan for $0**, which is enough to tr
 
 **One click:** use the Deploy button above. Cloudflare forks this repository into your GitHub or GitLab account and creates the Worker, the Durable Object namespace, a D1 database, an R2 bucket and an hourly cron. In the Worker’s **Settings → Variables and Secrets**, add a private random `INSTANCE_SETUP_CODE` secret (`openssl rand -hex 32`). Open the deployed URL and use that code to set up your admin account and first workspace. Registration starts invite-only; manage it in **Settings → Instance → Access**.
 
-**From the command line:**
+**From the command line:** Open this checkout in a terminal with Bun 1.4.3 and Node.js 22 installed.
 
 ```sh
-git clone https://github.com/rowflare-oss/rowflare.git
-cd rowflare
-npm install
-npx wrangler login
-npm run deploy
+bun install --frozen-lockfile
+bunx wrangler login
+bun run deploy
 ```
 
 **With Docker, on any server:** no Cloudflare account needed. The image runs the same Worker code in workerd, Cloudflare's open-source Workers runtime, with Durable Objects, D1 and R2 stored as local files in `/data`.
@@ -68,13 +66,14 @@ Each base lives in its own Durable Object with a private SQLite database: one ph
 
 ## Development
 
+Use Bun 1.4.3 for dependency installation and scripts. Keep Node.js 22 installed for Vite, Wrangler and Miniflare. See the [implementation roadmap](docs/implementation-roadmap.md) for the planned architecture and visual redesign.
+
 ```sh
-npm install
-npm run build:web        # build the web app into dist/client
-npx wrangler dev         # Worker + Durable Objects + D1 + R2 locally on :8787
-npm run dev:web          # optional: Vite dev server on :5173 with hot reload, proxying /api to :8787
-npm test                 # unit tests (formula engine) and Worker integration tests in workerd
-npm run typecheck
+bun install --frozen-lockfile
+bun run dev              # build the web app and start Wrangler on :8787 and Vite on :5173
+bun run test             # run Vitest, not Bun's built-in test runner
+bun run typecheck
+bun run build
 ```
 
 Copy `.dev.vars.example` to `.dev.vars` for a local-only setup code and to enable the load-test endpoints. Open `/setup` to create your local admin. The marketing site and docs site live in a separate repository, `rowflare-web`.

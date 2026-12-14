@@ -6,6 +6,8 @@ order: 40
 
 # Architecture
 
+This page describes the current implementation. See the [roadmap](implementation-roadmap.md) for the approved changes and [performance targets](performance-targets.md) for unverified goals.
+
 Rowflare is one Cloudflare Worker plus one Durable Object class.
 
 ```
@@ -37,9 +39,28 @@ A write goes through one transaction (`BaseStore.run`):
 1. Coerce the incoming values to each field's stored form (`src/shared/cells.ts`). With `typecast`, unknown select options and linked records are created.
 2. For link cells, diff old and new ids, update the pair table and patch the inverse cell on the other side.
 3. Propagate: for every touched row, recompute local computed fields in dependency order (lookups and rollups depend on their link field, formulas on the fields they reference). Then follow incoming links: rows elsewhere whose lookups or rollups target a changed field, or whose link titles show a changed primary field, are queued and processed the same way. Cycles are rejected when a formula is saved.
-4. Flush changed rows, then broadcast them to clients (or a "reload" hint when more than 500 rows changed).
+4. Save each changed row with its revision and field versions. Append one ordered event for the affected tables in the same transaction. After commit, broadcast the rows or ask clients to reload when more than 500 rows changed.
 
-Column-wide work (a new or edited formula, lookup or rollup; a field type conversion; renamed select options) is queued in a `_jobs` table. Tables up to 2,000 rows are processed inside the request. Larger tables are processed 500 rows per step from the Durable Object alarm, 4 steps per alarm, so other users' edits run between batches instead of waiting behind a multi-second rewrite. Durable Objects are single-threaded, so this batching is what keeps a 125,000-row base responsive.
+`_jobs` stores column conversions, index builds and recomputations. Tables with up to 2,000 rows normally finish inside the request. Each alarm processes up to four maintenance batches of 500 rows. Each batch commits its cursor with the record changes. `_job_retry` records failures and retry deadlines after 1, 10 and 100 seconds. After three retries the queue pauses. A creator can retry the failed job in the base header. The header lists stale fields and their transitive dependents, including lookups and rollups across tables.
+
+While maintenance is pending, the base delays automation execution and AI generation. `_trigger_wait` holds record conditions that reference stale fields. Once computation finishes, the alarm evaluates up to 100 deferred conditions against the current records per pass. It skips deleted records and changed or disabled automation definitions. Enqueuing a run and removing its deferred condition share a transaction. CSV export refuses to return partial data while maintenance, imports or bulk writes are pending.
+
+## Bulk updates
+
+The internal browser endpoint `POST /api/bases/:base/jobs/bulk` requires a session with write access. Send field IDs, stored cell values, a unique request ID and at least one complete filter. For example:
+
+```json
+{
+  "requestId": "complete-tasks-2026-01",
+  "tableId": "tblTasks",
+  "filters": { "conjunction": "and", "conditions": [{ "fieldId": "fldDone", "op": "eq", "value": false }] },
+  "cells": { "fldDone": true }
+}
+```
+
+The response contains a job ID. Use `GET /api/bases/:base/jobs/bulk/:id` for progress or `POST /api/bases/:base/jobs/bulk/:id/cancel` to stop future batches. Cancellation does not undo committed changes. Reusing the same request ID with different input returns HTTP 409. The next submission removes completed jobs older than seven days.
+
+`src/worker/base/jobs.ts` copies matching IDs and revisions into `_bulk_rows` in one SQLite statement. Each base accepts up to four pending bulk jobs. An alarm handles one batch of up to 100 records separately from maintenance. It checks the original session, current role and base visibility before writing. A schema version change stops the job. The `done` count includes deleted records in `skipped` and records with a changed revision in `conflicts`. Later matches never join the selection. Record writes, progress and removal of processed IDs commit together.
 
 ## Formulas
 
@@ -73,9 +94,13 @@ Measured on `wrangler dev` on a laptop (2026-10-24, `/api/_bench` `paths_seed` a
 
 ## Real-time collaboration
 
-Each browser opens a WebSocket to its base's Durable Object (Hibernation API, so idle connections cost no duration). Every write is broadcast with the author's client id; other clients patch their row cache and, when the view is filtered or sorted, re-run the view query after a short debounce. Cursor positions are relayed so collaborators show up as colored cell outlines. After a reconnect the client reloads the schema and open views.
+`src/worker/base/history.ts` tracks `_meta.storageVersion` separately from the user schema version. Step 1 creates `_changes` and `_deleted`. Step 2 checks each record table for missing columns and adds them in a transaction per table. Startup can repeat an interrupted step. Existing rows start at revision zero with no field changes.
 
-Undo and redo are client-side command stacks: each edit records the previous values, deletes record full rows so they can be restored with the same ids and order keys.
+Each write uses the event sequence as the revision of every row it changes. Each row records its creation revision and the last revision of each changed field, even after a clear. Browser writes with a client ID must supply revisions. A stale edit can merge only if no requested field changed since that revision. Moves and deletes require the exact revision. A conflict aborts the batch and returns HTTP 409 with `record_conflict`, record ID, current revision and conflicting field IDs. Undo and redo use the revision returned by the previous operation, not the latest cache value. Legacy callers without a client ID can still submit unconditional writes. Those writes advance the same revisions.
+
+Each browser opens a WebSocket to the base's Durable Object. The server checks current access on every upgrade. Live row messages precede the sequence checkpoint. A sequence gap triggers a reconnect. The server reads the last 1,024 events in order and combines missed table IDs into one refresh request. It never replays historical values. Missing history or a schema change resets the cache. An account or role change forces the browser to reopen the base. The event log does not replace the audit log.
+
+For 30 days after record deletion, `_deleted` holds the original data, order, creation metadata and attachment keys. Restore consumes the matching deleted revision in the write transaction and assigns a new creation revision. An edit against the old record cannot modify its replacement. Storage scans remove expired snapshots.
 
 ## Automations
 
@@ -83,7 +108,7 @@ Automation definitions and runs live in the base's SQLite (`_automations`, `_aut
 
 - Detection: `BaseStore.run()` reports the rows a write touched directly, and record triggers are checked inside the same transaction, so a run is queued exactly when the write commits. Rows changed only as a side effect (a linked record's inverse link, a recomputed rollup) do not fire triggers. Imports, templates and background jobs do not fire them either.
 - Execution: the Durable Object has one alarm, set to the earliest of pending background jobs, queued runs, retries, schedules and date triggers. Each alarm runs jobs, queues due schedules and date triggers, then executes runs for about 2 s; the rest wait for the next alarm, so edits are never blocked for long.
-- Retries: network failures, timeouts, 5xx and 429 answers are retried after 10 s, 1 min and 5 min. Each step's result is saved as it finishes, so a retry, or a run cut off when the object was evicted, resumes at the step that did not finish. After 20 failed runs in a row an automation switches itself off and the base header shows a red dot.
+- Retries: record writes and step checkpoints commit together. Before sending email or a non-GET HTTP request, the executor persists a delivery ID and an uncertain outcome. Timeouts, interrupted delivery and ambiguous server errors leave the run failed. The run history asks the user to verify delivery and blocks replay. GET requests and confirmed rate limits can retry after 10 seconds, 1 minute and 5 minutes.
 - Plan limits: runs over the month's limit of the workspace's plan are recorded as skipped with that reason; editors can always switch automations off or delete them.
 - Loops: writes made by a run carry the chain of automations that led to them. An automation never fires from a chain that already contains it, and chains stop at 5.
 - Outbound safety: HTTP steps refuse localhost and private network addresses (unless `AUTOMATION_ALLOW_PRIVATE` is set), including host names that resolve to them in the Docker image (its server resolves every outgoing request; Cloudflare cannot reach private networks at all), do not follow redirects, time out after 10 s and read at most 1 MB. Header values that look like secrets are masked in the run log. Mail credentials are encrypted with `SECRET_KEY`.
@@ -94,6 +119,7 @@ Automation definitions and runs live in the base's SQLite (`_automations`, `_aut
 AI settings live in `options.ai` of ordinary fields, so filters, sorts, dashboards, exports and the APIs treat AI values like any other value of the field's type. Services and monthly call counts are in D1 (`workspace_ai`, `ai_usage`), keys encrypted with `SECRET_KEY` and decrypted only right before a call.
 
 - Queueing: the same `onWrite` hook that checks automation triggers runs inside each write's transaction and queues cells in `_ai_queue` when a record is created or a field named in a prompt changes, due 2 s later; another change in that time moves the due time instead of adding a call. A person typing into an AI cell marks it `edited` in `_ai_cells`, and it is not regenerated until someone chooses Regenerate. Imports, templates and background jobs queue nothing. Whole-column requests are one `INSERT ... SELECT`, so 100,000 rows queue in well under a second.
+- Before saving a model answer, the worker checks the queue entry and the revisions of the prompt fields, image fields and destination. It validates the answer and commits the cell with its queue completion.
 - Running: the alarm runs at most 6 model calls at once (the Workers limit on simultaneous outgoing connections) for about 25 s, then sets itself again. Each entry has a sequence number that changes whenever it is queued again; an answer is written only if its entry still has the number it started with and the record still exists, so edits, stops and deletes made during a call win. Inputs are hashed, and an unchanged input does not call the model again.
 - Errors: 429, 5xx, timeouts and connection errors retry after 10 s, 1 min and 5 min (or `Retry-After`); 401 and 403 mark the service's key as rejected and make its other cells wait 10 minutes, until an owner saves a new key; other errors and answers that do not fit the field (an option that does not exist, text where a number belongs) show on the cell with the model's raw answer.
 - AI fields that read other AI fields wait for them, and cycles are refused when a field is saved. Cell states travel with the rows (`row.ai`), progress per field in an `aiProgress` message.
@@ -113,7 +139,7 @@ Counting and enforcing stays here, with the numbers from the plan:
 
 - Bases: counted in D1 when a base is created (also from a template or an Airtable import).
 - Records: the base's Durable Object checks its total row count in `createRows`, so one record, a paste, a CSV or Airtable import, an automation step, a form, the REST API and MCP are limited the same way; a write over the limit fails as a whole. Linked records that typecast creates count too (a field conversion leaves names unlinked past the limit, since its batches cannot be refused halfway). The app asks `POST /api/bases/:base/rows/check` before a CSV import or a paste that adds records, so those are refused before anything is written. The empty rows of a new table are not limited, so a full base can still get a table.
-- Attachments: `workspace_storage` in D1. An upload checks and adds its size, and the base records the file with the size R2 reported (`_files`), since sizes in cells come from clients. The hourly cron recounts every workspace: a file counts once while any cell refers to it, and for a day after upload even if it was never attached. Removed files free space at the next recount; files no cell has used for a week are deleted from R2. Uploads made during a recount are kept.
+- Attachments: `workspace_storage` in D1. An upload checks and adds its size, and the base records the file with the size R2 reported (`_files`), since sizes in cells come from clients. The hourly cron recounts every workspace: a file counts once while any cell refers to it, and for a day after upload even if it was never attached. Removed files free space at the next recount. The sweep waits for seven days without a reference in a live cell or a recoverable deleted record. Uploads made during a recount are kept.
 - Automation runs: per base, the base's monthly counter; per workspace, `workspace_usage` in D1, written by each base's alarm about a second after runs are queued and read by a base with automations before each write, webhook and alarm. Runs that other bases queued in that last second are not seen yet, so a workspace can go slightly over. Runs over the limit are recorded as skipped.
 - Workers AI: `ai_usage` in D1 against the plan's `workersAiCalls`.
 

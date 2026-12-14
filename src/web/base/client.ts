@@ -1,12 +1,12 @@
 // Client-side state for one open base: schema, a row cache per table, query results per view,
 // realtime updates over WebSocket, optimistic edits and an undo / redo stack.
+import { can } from "../../shared/permissions";
 import { useSyncExternalStore } from "react";
-import { get, post, type BaseInfo } from "../api";
+import { ApiError, get, post, type BaseInfo } from "../api";
 import { toastError } from "../toast";
 import { setLimitContext } from "../limits";
 import type { Cells, Dashboard, Field, FieldOptions, FieldType, Member, Presence, Row, Schema, ServerMessage, Table, View, ViewConfig } from "../../shared/types";
 import type { AiProgress } from "../../shared/ai";
-import { COMPUTED_TYPES } from "../../shared/types";
 import { displayCell } from "../../shared/cells";
 import { validSummaries } from "./gridGroups";
 import type { RowOp, SchemaOp } from "../../worker/base-do";
@@ -69,6 +69,7 @@ export class BaseClient {
   private version = 0;
   private ws?: WebSocket;
   private wsRetry = 0;
+  private sequence?: number;
   private closed = false;
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
@@ -96,6 +97,10 @@ export class BaseClient {
   get baseId() {
     return this.info.base.id;
   }
+  get canEditSchema() {
+    return this.writable && can(this.info.role, "schema");
+  }
+
   get writable() {
     return this.info.writable;
   }
@@ -174,7 +179,9 @@ export class BaseClient {
 
   private putRows(tableId: string, rows: Row[]) {
     const m = this.cache(tableId);
-    for (const r of rows) m.set(r.id, r);
+    for (const r of rows) {
+      if ((m.get(r.id)?.revision ?? -1) <= (r.revision ?? -1)) m.set(r.id, r);
+    }
     this.touchRows(tableId);
   }
 
@@ -338,11 +345,13 @@ export class BaseClient {
    * Returns false when too many are cached; the caller then drops the cache instead.
    */
   private refreshRows(tableId: string): boolean {
-    const ids = [...this.cache(tableId).keys()];
+    const cache = this.cache(tableId);
+    const ids = [...cache.keys()];
     if (ids.length > 1000) return false;
     for (let i = 0; i < ids.length; i += FETCH_CHUNK) {
       post<Row[]>(`/api/bases/${this.baseId}/rows/get`, { tableId, ids: ids.slice(i, i + FETCH_CHUNK) })
         .then(rows => {
+          if (cache !== this.rows.get(tableId)) return;
           this.putRows(tableId, rows);
           this.emit();
         })
@@ -363,6 +372,7 @@ export class BaseClient {
       const chunk = need.slice(i, i + FETCH_CHUNK);
       post<Row[]>(`/api/bases/${this.baseId}/rows/get`, { tableId, ids: chunk })
         .then(rows => {
+          if (m !== this.rows.get(tableId)) return;
           this.putRows(tableId, rows);
           this.emit();
         })
@@ -438,8 +448,43 @@ export class BaseClient {
     }
   }
 
+  private invalidateTable(tableId: string) {
+    this.rows.delete(tableId);
+    this.inflight.delete(tableId);
+    this.touchRows(tableId);
+    for (const id of this.views.keys()) {
+      if (this.view(id)?.tableId !== tableId) continue;
+      this.viewSeq.set(id, (this.viewSeq.get(id) ?? 0) + 1);
+      this.views.set(id, { ids: [], loading: true });
+      this.unscheduled.delete(id);
+    }
+    this.scheduleRequery(tableId, 0);
+    this.dataChanged(tableId);
+    this.emit();
+  }
+
+  private async snapshots(tableId: string, ids: number[]) {
+    const rows = new Map<number, Row>();
+    const missing: number[] = [];
+    for (const id of new Set(ids)) {
+      const row = this.row(tableId, id);
+      if (row) rows.set(id, row);
+      else missing.push(id);
+    }
+    for (let i = 0; i < missing.length; i += FETCH_CHUNK) {
+      const chunk = missing.slice(i, i + FETCH_CHUNK);
+      const fetched = await post<Row[]>(`/api/bases/${this.baseId}/rows/get`, { tableId, ids: chunk });
+      for (const row of fetched) rows.set(row.id, row);
+    }
+    if (ids.some(id => rows.get(id)?.revision === undefined)) throw new Error("Record unavailable. Refresh and try again.");
+    return rows;
+  }
+
   private async rowOp(op: RowOp): Promise<MutationResult> {
-    const res = await post<MutationResult>(`/api/bases/${this.baseId}/rows`, { ...op, clientId: this.clientId });
+    const res = await post<MutationResult>(`/api/bases/${this.baseId}/rows`, { ...op, clientId: this.clientId }).catch(error => {
+      this.invalidateTable(op.tableId);
+      throw error;
+    });
     this.applyResult(res);
     // Own writes are not echoed back; grouped grids must requery to move rows between groups and refresh summaries.
     for (const [viewId] of this.views) {
@@ -462,15 +507,12 @@ export class BaseClient {
    * Edits cells. Values must already be in stored form unless typecast is set (paste, CSV),
    * in which case the server converts them and the cache waits for its answer.
    */
-  async updateCells(tableId: string, updates: { id: number; cells: Cells }[], opts: { typecast?: boolean; undo?: boolean; label?: string } = {}) {
+  async updateCells(tableId: string, updates: { id: number; cells: Cells; revision?: number }[], opts: { typecast?: boolean; undo?: boolean; label?: string } = {}) {
     if (!updates.length) return;
+    const original = await this.snapshots(tableId, updates.map(u => u.id)).catch(toastError);
+    if (!original) return;
+    const guarded = updates.map(u => ({ ...u, revision: u.revision ?? original.get(u.id)!.revision! }));
     const m = this.cache(tableId);
-    const before = updates.map(u => {
-      const r = m.get(u.id);
-      const cells: Cells = {};
-      for (const k of Object.keys(u.cells)) cells[k] = r?.cells[k] ?? null;
-      return { id: u.id, cells };
-    });
     if (!opts.typecast) {
       for (const u of updates) {
         const r = m.get(u.id);
@@ -486,28 +528,36 @@ export class BaseClient {
       this.emit();
     }
     try {
-      const res = await this.rowOp({ op: "update", tableId, updates, typecast: opts.typecast });
-      if (opts.undo !== false) {
-        const changed = res.changes.find(c => c.tableId === tableId)?.rows ?? [];
-        const after = updates.map(u => {
-          const r = changed.find(x => x.id === u.id);
-          const cells: Cells = {};
-          for (const k of Object.keys(u.cells)) cells[k] = r ? r.cells[k] ?? null : u.cells[k];
-          return { id: u.id, cells };
-        });
-        this.pushUndo({
-          label: opts.label ?? "Edit",
-          undo: () => this.updateCells(tableId, before, { undo: false }),
-          redo: () => this.updateCells(tableId, after, { undo: false }),
-        });
-      }
-    } catch (e) {
-      for (const b of before) {
-        const r = m.get(b.id);
-        if (r) m.set(b.id, { ...r, cells: { ...r.cells, ...Object.fromEntries(Object.entries(b.cells).filter(([, v]) => v !== null)) } });
-      }
+      const res = await this.rowOp({ op: "update", tableId, updates: guarded, typecast: opts.typecast });
+      const changed = new Map(res.changes.find(c => c.tableId === tableId)?.rows.map(r => [r.id, r] as const));
+      const edits = updates.flatMap(({ id, cells }) => {
+        const prev = original.get(id)!;
+        const next = changed.get(id);
+        if (!next) {
+          if (m.get(id)?.revision === prev.revision) m.set(id, prev);
+          return [];
+        }
+        const before: Cells = {}, after: Cells = {};
+        for (const key of Object.keys(cells)) {
+          if (JSON.stringify(prev.cells[key]) === JSON.stringify(next.cells[key])) continue;
+          before[key] = prev.cells[key] ?? null;
+          after[key] = next.cells[key] ?? null;
+        }
+        return Object.keys(before).length ? [{ id, before, after, revision: next.revision! }] : [];
+      });
       this.touchRows(tableId);
       this.emit();
+      if (opts.undo !== false && edits.length) {
+        // Only advance the guard with the response to this undo or redo, never a live cache value.
+        const apply = async (side: "before" | "after") => {
+          const updates = edits.map(e => ({ id: e.id, cells: e[side], revision: e.revision }));
+          const result = await this.rowOp({ op: "update", tableId, updates });
+          const rows = new Map(result.changes.find(c => c.tableId === tableId)?.rows.map(r => [r.id, r] as const));
+          for (const edit of edits) edit.revision = rows.get(edit.id)?.revision ?? edit.revision;
+        };
+        this.pushUndo({ label: opts.label ?? "Edit", undo: () => apply("before"), redo: () => apply("after") });
+      }
+    } catch (e) {
       toastError(e);
     }
   }
@@ -519,12 +569,8 @@ export class BaseClient {
       const created = (res.changes.find(c => c.tableId === tableId)?.rows ?? []).filter(r => !this.knownIds(tableId).has(r.id)).slice(0, rows.length);
       this.insertIds(tableId, created.map(r => r.id), opts.afterId ?? null, opts.beforeId ?? null);
       if (opts.undo !== false && created.length) {
-        const snapshot = created.map(r => ({ id: r.id, ord: r.ord, createdAt: r.createdAt, cells: this.writableCells(tableId, r.cells) }));
-        this.pushUndo({
-          label: "Create",
-          undo: () => this.deleteRows(tableId, snapshot.map(r => r.id), { undo: false }),
-          redo: () => this.restoreRows(tableId, snapshot),
-        });
+        const { remove, restore } = this.recordActions(tableId, created);
+        this.pushUndo({ label: "Create", undo: remove, redo: restore });
       }
       this.emit();
       return created;
@@ -556,31 +602,32 @@ export class BaseClient {
     }
   }
 
-  private writableCells(tableId: string, cells: Cells): Cells {
-    const out: Cells = {};
-    for (const f of this.fields(tableId)) if (!COMPUTED_TYPES.has(f.type) && cells[f.id] !== undefined) out[f.id] = cells[f.id];
-    return out;
-  }
-
-  private async restoreRows(tableId: string, rows: { id: number; ord: string; createdAt: number; cells: Cells }[]) {
-    const res = await this.rowOp({ op: "create", tableId, rows: rows.map(r => ({ id: r.id, ord: r.ord, createdAt: r.createdAt, cells: r.cells })) });
-    void res;
-    this.scheduleRequery(tableId, 0);
+  private recordActions(tableId: string, records: Row[]) {
+    const ids = records.map(r => r.id);
+    const revisions = Object.fromEntries(records.map(r => [r.id, r.revision!]));
+    const remove = async () => {
+      await this.rowOp({ op: "delete", tableId, ids, revisions });
+    };
+    const restore = async () => {
+      const rows = ids.map(id => ({ id, restoreRevision: revisions[id] }));
+      const res = await this.rowOp({ op: "create", tableId, rows });
+      for (const row of res.changes.find(c => c.tableId === tableId)?.rows ?? []) revisions[row.id] = row.revision!;
+      this.scheduleRequery(tableId, 0);
+    };
+    return { remove, restore };
   }
 
   async deleteRows(tableId: string, ids: number[], opts: { undo?: boolean } = {}) {
     if (!ids.length) return;
-    const m = this.cache(tableId);
-    const snapshot = ids.map(id => m.get(id)).filter((r): r is Row => !!r).map(r => ({ id: r.id, ord: r.ord, createdAt: r.createdAt, cells: this.writableCells(tableId, r.cells) }));
-    this.removeIds(tableId, ids);
-    this.emit();
     try {
-      await this.rowOp({ op: "delete", tableId, ids });
-      if (opts.undo !== false && snapshot.length) {
+      const snapshot = await this.snapshots(tableId, ids);
+      const { remove, restore } = this.recordActions(tableId, [...snapshot.values()]);
+      await remove();
+      if (opts.undo !== false) {
         this.pushUndo({
           label: ids.length === 1 ? "Delete record" : `Delete ${ids.length} records`,
-          undo: () => this.restoreRows(tableId, snapshot),
-          redo: () => this.deleteRows(tableId, ids, { undo: false }),
+          undo: restore,
+          redo: remove,
         });
       }
     } catch (e) {
@@ -616,18 +663,14 @@ export class BaseClient {
     this.views.set(viewId, { ...st, ids: list, groups, groupKeys });
     this.emit();
     try {
-      await this.rowOp({ op: "move", tableId: v.tableId, id, afterId, beforeId });
-      this.pushUndo({
-        label: "Move",
-        undo: async () => {
-          await this.rowOp({ op: "move", tableId: v.tableId, id, afterId: prevAfter, beforeId: prevBefore });
-          this.scheduleRequery(v.tableId, 0);
-        },
-        redo: async () => {
-          await this.rowOp({ op: "move", tableId: v.tableId, id, afterId, beforeId });
-          this.scheduleRequery(v.tableId, 0);
-        },
-      });
+      let revision = (await this.snapshots(v.tableId, [id])).get(id)!.revision!;
+      const move = async (afterId: number | null, beforeId: number | null) => {
+        const result = await this.rowOp({ op: "move", tableId: v.tableId, id, afterId, beforeId, revision });
+        revision = result.changes.find(c => c.tableId === v.tableId)!.rows.find(row => row.id === id)!.revision!;
+        this.scheduleRequery(v.tableId, 0);
+      };
+      await move(afterId, beforeId);
+      this.pushUndo({ label: "Move", undo: () => move(prevAfter, prevBefore), redo: () => move(afterId, beforeId) });
     } catch (e) {
       toastError(e);
       this.scheduleRequery(v.tableId, 0);
@@ -673,6 +716,7 @@ export class BaseClient {
   // ---------- schema ----------
 
   async schemaOp(op: SchemaOp): Promise<{ schema: Schema; id?: string }> {
+    if (!this.canEditSchema) throw new Error("Schema access required");
     const res = await post<{ schema: Schema; id?: string }>(`/api/bases/${this.baseId}/schema`, { ...op, clientId: this.clientId });
     this.setSchema(res.schema);
     return res;
@@ -687,7 +731,7 @@ export class BaseClient {
     this.schema = { ...this.schema, views: this.schema.views.map(x => (x.id === viewId ? next : x)) };
     this.emit();
     if (requery) this.queryView(viewId);
-    if (!this.writable) return;
+    if (!this.canEditSchema) return;
     const edit = ++this.editSeq;
     this.viewEdits.set(viewId, edit);
     clearTimeout(this.viewSaveTimers.get(viewId));
@@ -732,26 +776,25 @@ export class BaseClient {
   private connect() {
     if (this.closed) return;
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${location.host}/api/bases/${this.baseId}/ws`);
+    const params = new URLSearchParams({ sync: "1", user: this.info.me.id, role: this.info.role, version: String(this.schema.version) });
+    if (this.sequence !== undefined) params.set("after", String(this.sequence));
+    const ws = new WebSocket(`${proto}//${location.host}/api/bases/${this.baseId}/ws?${params}`);
     this.ws = ws;
     let ping: ReturnType<typeof setInterval> | undefined;
     ws.onopen = () => {
-      const reconnect = this.wsRetry > 0;
+      if (this.wsRetry) {
+        // Membership and job progress can change without a record write.
+        void get<BaseInfo>(`/api/bases/${this.baseId}`).then(info => {
+          if (this.closed || this.ws !== ws) return;
+          if (info.role !== this.info.role || info.me.id !== this.info.me.id) return window.location.reload();
+          this.info = info;
+          this.members = info.members;
+          if (info.schema.version >= this.schema.version) this.setSchema(info.schema);
+        }).catch(() => undefined);
+      }
       this.wsRetry = 0;
       this.connected = true;
       ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('{"type":"ping"}'), 25000);
-      if (reconnect) {
-        // Missed messages while offline: reload schema and every open view.
-        get<BaseInfo>(`/api/bases/${this.baseId}`)
-          .then(info => {
-            this.members = info.members;
-            this.rows.clear();
-            this.setSchema(info.schema);
-            for (const [viewId] of this.views) this.queryView(viewId);
-            for (const t of info.schema.tables) this.dataChanged(t.id);
-          })
-          .catch(() => undefined);
-      }
       this.emit();
     };
     ws.onmessage = ev => {
@@ -763,11 +806,31 @@ export class BaseClient {
       }
       this.onMessage(msg as ServerMessage);
     };
-    ws.onclose = () => {
+    ws.onclose = event => {
       clearInterval(ping);
       this.connected = false;
       this.emit();
       if (this.closed) return;
+      if (event.code === 4403) {
+        this.closed = true;
+        this.rows.clear();
+        this.views.clear();
+        window.location.replace("/");
+        return;
+      }
+      // Browsers hide a rejected upgrade's status. Check read access before retrying.
+      if (event.code === 1006) void get<BaseInfo>(`/api/bases/${this.baseId}`).then(info => {
+        if (this.closed || this.ws !== ws) return;
+        if (info.role !== this.info.role || info.me.id !== this.info.me.id) window.location.reload();
+        else this.members = info.members;
+      }).catch(error => {
+        if (!this.closed && error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          this.close();
+          this.rows.clear();
+          this.views.clear();
+          window.location.replace("/");
+        }
+      });
       const delay = Math.min(15000, 500 * 2 ** this.wsRetry++);
       setTimeout(() => this.connect(), delay);
     };
@@ -775,6 +838,26 @@ export class BaseClient {
 
   private onMessage(msg: ServerMessage) {
     switch (msg.type) {
+      case "sync": {
+        if (msg.authorityChanged) {
+          this.close();
+          this.rows.clear();
+          this.views.clear();
+          window.location.reload();
+          return;
+        }
+        this.sequence = msg.seq;
+        if (msg.schema) this.setSchema(msg.schema);
+        const tables = msg.reset ? new Set([...this.rows.keys(), ...this.schema.tables.map(t => t.id)]) : msg.tables;
+        for (const tableId of tables) this.invalidateTable(tableId);
+        return;
+      }
+      case "checkpoint":
+        if (this.sequence !== undefined && msg.seq > this.sequence) {
+          if (msg.seq !== this.sequence + 1) this.ws?.close(4000, "Sequence gap");
+          else this.sequence = msg.seq;
+        }
+        return;
       case "rows": {
         const own = msg.clientId === this.clientId;
         if (own) return;

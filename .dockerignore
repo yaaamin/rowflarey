@@ -9,6 +9,7 @@ data
 site
 bench
 docs
+.scratch
 test
 *.log
 .DS_Store

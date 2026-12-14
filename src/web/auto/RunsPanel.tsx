@@ -126,7 +126,8 @@ export function RunsPanel({ client, automation }: { client: BaseClient; automati
                   {r.status === "waiting_retry" && r.nextAt && <p className="muted small">Next try at {new Date(r.nextAt).toLocaleTimeString()} (attempt {r.attempt + 1} of 4).</p>}
                   {r.steps.length === 0 && <p className="muted small">No steps ran.</p>}
                   {r.steps.map(l => <StepLogView key={l.id} log={l} />)}
-                  {r.status === "failed" && !r.test && <Button small icon="play" onClick={() => again(r)}>Run again from the failed step</Button>}
+                  {r.steps.some(step => step.delivery === "uncertain") && <p role="alert">Delivery is uncertain. Check the provider before starting another run.</p>}
+                  {r.status === "failed" && !r.test && !r.steps.some(step => step.delivery === "uncertain") && <Button small icon="play" onClick={() => again(r)}>Run again from the failed step</Button>}
                 </div>
               )}
             </div>

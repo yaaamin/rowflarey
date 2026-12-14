@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Field, FilterSpec, Schema } from "../../shared/types";
 import { BRANCH_OPS, flatSteps, HTTP_METHODS, MAIL_PROVIDERS, STEP_TYPES, TRIGGER_TYPES, triggerTableId, type Automation, type AutomationConfig, type AutomationOp, type Step, type Trigger } from "../../shared/automations";
 import { fromDisplay, toDisplay, type NameContext } from "../../shared/template";
-import { baseAccess, HttpError, ROLE_RANK, type AppContext, type BaseAccess } from "../access";
+import { baseAccess, HttpError, type AppContext, type BaseAccess } from "../access";
 import { fieldOf, fieldsOf, tableOf, unwrap } from "../records";
 import { guard } from "./result";
 import { FILTER_OPS, sortSchema } from "./schemas";
@@ -75,9 +75,8 @@ interface Ctx {
   origin: string;
 }
 
-async function ctxFor(c: AppContext, baseId: string, need: "read" | "write"): Promise<Ctx> {
-  const a = await baseAccess(c, baseId, need);
-  if (ROLE_RANK[a.role] < ROLE_RANK.editor) throw new HttpError(403, "Only editors can see automations");
+async function ctxFor(c: AppContext, baseId: string): Promise<Ctx> {
+  const a = await baseAccess(c, baseId, "automation");
   return { a, schema: await a.stub.schema(), origin: c.env.APP_URL || new URL(c.req.url).origin };
 }
 
@@ -268,7 +267,7 @@ export function registerAutomationTools(server: McpServer, c: AppContext) {
     "list_automations",
     { title: "List automations", description: "Automations of a base with their trigger type, whether they are on, and their last run. Editors and owners only.", inputSchema: { baseId: z.string() }, annotations: READ },
     guard(async (args: { baseId: string }) => {
-      const x = await ctxFor(c, args.baseId, "read");
+      const x = await ctxFor(c, args.baseId);
       return { automations: (await listOf(x)).map(a => ({ id: a.id, name: a.name, enabled: a.enabled, trigger: a.config.trigger.type, lastRun: a.lastRun ?? null })) };
     }),
   );
@@ -282,7 +281,7 @@ export function registerAutomationTools(server: McpServer, c: AppContext) {
       annotations: READ,
     },
     guard(async (args: { baseId: string; automation: string }) => {
-      const x = await ctxFor(c, args.baseId, "read");
+      const x = await ctxFor(c, args.baseId);
       const a = automationOf(await listOf(x), args.automation);
       const runs = unwrap(await x.a.stub.automationRuns(a.id, { limit: 20 })).map(r => ({ id: r.id, status: r.status, test: r.test, createdAt: new Date(r.createdAt).toISOString(), error: r.error, trigger: r.trigger }));
       return { automation: describe(x, a), runs };
@@ -302,7 +301,7 @@ export function registerAutomationTools(server: McpServer, c: AppContext) {
       annotations: WRITE,
     },
     guard(async (args: { baseId: string; name: string; trigger: TriggerIn; steps?: StepIn[]; enabled?: boolean }) => {
-      const x = await ctxFor(c, args.baseId, "write");
+      const x = await ctxFor(c, args.baseId);
       const trigger = toTrigger(x.schema, args.trigger);
       const config: AutomationConfig = { trigger, steps: toSteps(x.schema, trigger, args.steps ?? []) };
       const r = await apply(x, { op: "create", name: args.name, config, enabled: args.enabled ?? false });
@@ -319,7 +318,7 @@ export function registerAutomationTools(server: McpServer, c: AppContext) {
       annotations: WRITE,
     },
     guard(async (args: { baseId: string; automation: string; name?: string; trigger?: TriggerIn; steps?: StepIn[]; enabled?: boolean }) => {
-      const x = await ctxFor(c, args.baseId, "write");
+      const x = await ctxFor(c, args.baseId);
       const a = automationOf(await listOf(x), args.automation);
       let list: Automation[] | undefined;
       if (args.name !== undefined || args.trigger || args.steps) {

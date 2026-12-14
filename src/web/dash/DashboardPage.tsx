@@ -100,7 +100,7 @@ export default function DashboardPage({ client, dashboard, onExpand }: { client:
   const addMenu = (anchor: HTMLElement) => setMenu({ anchor, items: WIDGET_TYPES.map(t => ({ label: WIDGET_LABELS[t], onClick: () => add(t) })) });
 
   const card = (w: Widget) => (
-    <WidgetCard client={client} widget={w} range={range} preset={rangeState.preset} editable={client.writable && !mobile} onEdit={() => setEditor(w.id)} onMenu={a => widgetMenu(a, w)} onDrill={setDrill} />
+    <WidgetCard client={client} widget={w} range={range} preset={rangeState.preset} editable={client.canEditSchema && !mobile} onEdit={() => setEditor(w.id)} onMenu={a => widgetMenu(a, w)} onDrill={setDrill} />
   );
   const editingWidget = editor ? widgets.find(w => w.id === editor) : undefined;
 
@@ -116,16 +116,16 @@ export default function DashboardPage({ client, dashboard, onExpand }: { client:
             <input className="input" type="date" aria-label="To" value={rangeState.custom?.to ?? ""} onChange={e => setRange({ ...rangeState, custom: { from: rangeState.custom?.from ?? e.target.value, to: e.target.value } })} />
           </>
         )}
-        {client.writable && !mobile && widgets.length > 0 && (
+        {client.canEditSchema && !mobile && widgets.length > 0 && (
           <Button small variant={editing ? "primary" : "default"} icon={editing ? undefined : "edit"} onClick={() => setEditing(x => !x)}>{editing ? "Done" : "Edit layout"}</Button>
         )}
-        {client.writable && !mobile && <Button small icon="plus" onClick={e => addMenu(e.currentTarget)}>Add widget</Button>}
+        {client.canEditSchema && !mobile && <Button small icon="plus" onClick={e => addMenu(e.currentTarget)}>Add widget</Button>}
       </div>
       <div className={"dash-canvas" + (editing ? " editing" : "")} ref={containerRef as React.RefObject<HTMLDivElement>}>
         {widgets.length === 0 && (
           <div className="dash-empty">
             <p className="muted">This dashboard has no widgets yet.</p>
-            {client.writable && !mobile && <Button variant="primary" icon="plus" onClick={e => addMenu(e.currentTarget)}>Add widget</Button>}
+            {client.canEditSchema && !mobile && <Button variant="primary" icon="plus" onClick={e => addMenu(e.currentTarget)}>Add widget</Button>}
           </div>
         )}
         {mounted && widgets.length > 0 && (mobile ? (

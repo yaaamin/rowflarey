@@ -63,7 +63,7 @@ export async function adoptAdmin(env: Env, email: string, code: string) {
 }
 
 export async function isInstanceAdmin(env: Env, userId: string) {
-  return !!(await env.DB.prepare("SELECT 1 FROM instance_admins WHERE user_id = ?").bind(userId).first());
+  return !!(await env.DB.prepare("SELECT 1 FROM instance_admins WHERE user_id = ? AND user_id NOT IN (SELECT user_id FROM suspended_accounts)").bind(userId).first());
 }
 
 export async function requireInstanceAdmin(c: AppContext) {

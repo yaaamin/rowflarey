@@ -1,7 +1,8 @@
 // AI routes: workspace services (owners), the service list for a base, and per-field generation controls.
 import { failure, type LimitInfo } from "./hosting";
 import { Hono } from "hono";
-import { baseAccess, HttpError, requireUser, stubFor, type AppContext, type Vars } from "./access";
+import { baseAccess, HttpError, stubFor, type AppContext, type Vars } from "./access";
+import { requireWorkspace } from "./modules/workspaces/access";
 import type { Env } from "./env";
 import { encryptSecret } from "./secrets";
 import { newAiServiceId } from "../shared/ids";
@@ -22,11 +23,8 @@ async function body<T>(c: AppContext): Promise<T> {
   }
 }
 
-async function member(c: AppContext, ws: string): Promise<{ role: string }> {
-  const u = requireUser(c);
-  const m = await c.env.DB.prepare("SELECT role FROM members WHERE workspace_id = ? AND user_id = ?").bind(ws, u.id).first<{ role: string }>();
-  if (!m) throw new HttpError(404, "Workspace not found");
-  return m;
+async function member(c: AppContext, ws: string) {
+  return requireWorkspace(c, ws, "viewer");
 }
 
 async function owner(c: AppContext, ws: string) {
@@ -162,7 +160,7 @@ aiRoutes.post("/bases/:base/tables/:table/ai/:field/stop", async c => {
 });
 
 aiRoutes.post("/bases/:base/ai/preview", async c => {
-  const a = await baseAccess(c, c.req.param("base"), "write");
+  const a = await baseAccess(c, c.req.param("base"), "schema");
   const b = await body<{ tableId: string; rowId: number; field: { type: FieldType; options: FieldOptions } }>(c);
   if (!b?.field || typeof b.tableId !== "string" || !Number.isInteger(b.rowId)) throw new HttpError(400, "Invalid request");
   return c.json(unwrap(await a.stub.aiPreview(b.tableId, b.rowId, b.field)));

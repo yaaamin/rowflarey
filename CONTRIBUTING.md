@@ -5,16 +5,16 @@ Thanks for helping. Bug reports, reproductions, docs fixes and pull requests are
 ## Before you start
 
 - For anything larger than a small fix, open an issue first so we can agree on the approach.
-- Keep the scope of the project in mind: Rowflare is an Airtable-style database for bases up to 125,000 rows. Interfaces, app builders and AI features are out of scope.
+- See the [implementation roadmap](docs/implementation-roadmap.md) for planned changes. The current documented scale is 125,000 rows per base.
 - Read [docs/architecture.md](docs/architecture.md). The storage rules there come from load tests; changes that break them (for example expression indexes on the row JSON, or one shared physical table for all user tables) will not be merged.
 
 ## Development setup
 
 ```sh
-npm install
+# Install Bun 1.4.3 and Node.js 22 first.
+bun install --frozen-lockfile
 cp .dev.vars.example .dev.vars
-npm run build:web
-npx wrangler dev
+bun run dev
 ```
 
 Open http://127.0.0.1:8787 and claim the local instance with the `INSTANCE_SETUP_CODE` from `.dev.vars`. To test public registration, enable it in **Settings → Instance → Access**.
@@ -24,9 +24,9 @@ Open http://127.0.0.1:8787 and claim the local instance with the `INSTANCE_SETUP
 Run all of these before opening a pull request:
 
 ```sh
-npm run typecheck
-npm test
-npm run build
+bun run typecheck
+bun run test
+bun run build
 ```
 
 Changes to the storage engine (`src/worker/base/`) should include an integration test in `test/worker/` and, when they touch reads or writes in bulk, before and after timings in the pull request.

@@ -69,3 +69,46 @@ Repeat Cloudflare to self-hosted and self-hosted to Cloudflare with separate tes
 - Data loss interval between the last acknowledged and recovered writes, and total outage until safe writes resume. CLI elapsed time alone is not recovery time.
 
 Compare results with the [unverified recovery targets](deployment-profiles.md#operations). Record failures as well as successful trials in issue 14.
+
+### Recording a trial
+
+`scripts/drill.mjs` measures the application side of a trial from the operator host. It writes numbered markers through the public REST API, records which ones the promoted target returns and counts repeated outbound deliveries. It does not fence, capture, restore or promote anything. Keep the runbook steps above and record fencing evidence yourself.
+
+Use a disposable base with a text field on both sides. Create a write-scoped personal access token for that base. Restore omits personal tokens, so create a new token on the target after promotion. Set the variables through a secret manager:
+
+| Variable | Purpose |
+| --- | --- |
+| `DRILL_URL` | HTTPS origin, or loopback HTTP, of the current owner |
+| `DRILL_TOKEN` | Write-scoped personal access token for `DRILL_BASE` |
+| `DRILL_BASE`, `DRILL_TABLE`, `DRILL_FIELD` | Base ID, table ID or name, and a text field name without braces |
+| `DRILL_INTERVAL_MS` | Time between writes and probes, default 1000 |
+| `DRILL_STOP_AFTER` | Consecutive failed writes before the writer stops, default 10 |
+| `DRILL_PROBE_TIMEOUT_MS` | How long the probe waits for a safe write, default 4 hours |
+| `DRILL_RPO_MINUTES`, `DRILL_RTO_MINUTES` | Objectives for the result, default 1440 and 240. Use 5 and 15 for high availability trials. |
+
+```sh
+bun run drill start /secure/trial-001
+bun run drill sink /secure/trial-001   # optional, in a separate shell
+bun run drill write /secure/trial-001  # against the source until it stops answering
+```
+
+The writer records each attempt as acknowledged, rejected or uncertain. A timeout is uncertain because the write may have committed. For a planned migration, stop the writer before maintenance begins. For a failover trial, leave it running until the outage stops it. Then point `DRILL_URL` and `DRILL_TOKEN` at the promoted owner and run `bun run drill probe /secure/trial-001`. The probe reads every marker of this trial, then attempts one write. The first acknowledged probe write is the first safe write.
+
+The sink listens on `127.0.0.1:8788` by default and answers every request with 204. Configure a test automation to post to it with an `x-drill-delivery` header or a JSON `delivery` field that names one logical delivery, such as the record ID. Without a key the sink compares body hashes. It stores keys, never bodies. Automations refuse private addresses unless the disposable deployment allows them, so expose the sink through a tunnel you control.
+
+Record the facts the CLI cannot observe. Each note is one line. Do not put secrets in notes.
+
+```sh
+bun run drill note /secure/trial-001 check recovery-cloudflare-to-selfhost
+bun run drill note /secure/trial-001 revision "$(git rev-parse HEAD)"
+bun run drill note /secure/trial-001 operator "Release operator"
+bun run drill note /secure/trial-001 source cloudflare
+bun run drill note /secure/trial-001 target selfhost
+bun run drill note /secure/trial-001 captureId <capture UUID>
+bun run drill note /secure/trial-001 digest <archive digest>
+bun run drill report /secure/trial-001 /secure/evidence
+```
+
+Checks are `recovery-cloudflare-to-selfhost`, `recovery-selfhost-to-cloudflare`, `failover-node-loss`, `failover-partition` and `failover-concurrent-start`. Restore checks need `source`, `target`, `captureId` and `digest`. Failover checks need `target`, `oldOwner`, `fencing`, `generation`, `newOwner` and `stale refused <detail>` or `stale accepted <detail>`. Profiles are `cloudflare`, `selfhost` and `helm`.
+
+`report` writes `report.md` and `summary.json`. It lists the last acknowledged and last recovered writes, missing acknowledged writes, recovered uncertain writes, the data loss interval, the outage from the first failed write until the first safe write, and duplicated delivery keys. A trial fails when it exceeds an objective, recovers a rejected write, repeats a delivery or accepts a stale owner. It is incomplete without the required notes, an acknowledged write and a safe write. With a second directory, a complete report also writes [qualification evidence](release-qualification.md#qualification-report). Times come from the operator clock. Keep the runbook record as the primary evidence.

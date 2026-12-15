@@ -18,7 +18,33 @@ Record the exact commit, date, operator, workflow URL and artifact digest for ev
 | Browser | Theme and viewport comparisons, keyboard workflows, edit latency, memory and frame intervals | Pending |
 | Recovery | Bidirectional isolated restoration, external fencing, stale owner trial, measured data loss and outage | Pending |
 
+The [qualification report](#qualification-report) assembles these rows from evidence files.
+
 Run the [candidate procedure](../deploy/helm/RELEASING.md) only after reviewing the exact revision. The candidate workflow includes a benchmark smoke on both native Docker builds and a disposable Helm rehearsal. It does not deploy to Cloudflare or publish stable artifacts. Set `VITE_SOURCE_URL` to a public URL for the exact source revision before building a modified deployment. The candidate image workflow sets it automatically. See the [draft release notes](candidate-notes.md) for the proposed scope.
+
+## Qualification report
+
+`scripts/qualification.mjs` keeps one JSON file per result and decides which claims the evidence supports for one commit. It does not run any check. Record each result after reviewing its evidence:
+
+```sh
+export QUALIFY_COMMIT=<full commit SHA> QUALIFY_OPERATOR='Release operator'
+bun run qualification record /secure/evidence docker-amd64 pass https://github.com/yaaamin/rowflarey/actions/runs/<id> sha256:<index digest>
+bun run qualification report /secure/evidence <full commit SHA> --require Docker
+```
+
+Set `QUALIFY_PROFILE` or `QUALIFY_NOTES` to add a profile label or a one-line note. Never put credentials in a note. The [recovery drill](recovery.md#recording-a-trial) writes its own evidence files. Checks are `clean-checkout`, `license-source`, `cloudflare-staging`, `docker-amd64`, `docker-arm64`, `helm`, `helm-cross-version`, `telemetry`, `enterprise-storage`, `browser`, `workloads-cloudflare`, `workloads-selfhost` and the five recovery drill checks.
+
+The report counts only evidence for the requested commit. Any failure on that commit fails the check, even after a later pass. Investigate and qualify a new commit instead. A claim qualifies only when all of its checks pass:
+
+| Claim | Required checks |
+| --- | --- |
+| Native Cloudflare | Clean checkout, license and source, telemetry, enterprise and storage, browser, Cloudflare staging, Cloudflare workloads |
+| Docker | Clean checkout, license and source, telemetry, enterprise and storage, browser, both native images, self-hosted workloads |
+| Helm single replica | Docker checks, Helm rehearsal and cross-version Helm upgrade |
+| Portable recovery | Restore in both directions |
+| High availability | Both restores, all three failover drills and the Helm rehearsal |
+
+High availability never qualifies from evidence files alone. When its checks pass, the report marks it eligible for review. `--require` exits with status 2 when a listed claim has not qualified. Paste the generated tables into this record together with the evidence links. Only qualified claims may appear in [release notes](candidate-notes.md).
 
 ## Helm upgrade rehearsal
 

@@ -17,6 +17,8 @@
     "start": "node docker/server.mjs",
     "recovery": "node scripts/recovery.mjs",
     "benchmark": "node scripts/benchmark.mjs",
+    "drill": "node scripts/drill.mjs",
+    "qualification": "node scripts/qualification.mjs",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -13,6 +13,7 @@ import { AiSettings } from "../ai/AiSettings";
 import { Billing } from "./Billing";
 import { InstanceDirectory } from "./InstanceDirectory";
 import { Sessions } from "./Sessions";
+import { NotificationSettings } from "./NotificationSettings";
 import { can, roles, type TokenLevel } from "../../shared/permissions";
 import type { BaseRow } from "../../shared/workspaces";
 import "./pages.css";
@@ -101,6 +102,7 @@ export default function Settings({ tab }: { tab: string }) {
               </select>
             </label>
           </section>}
+          {active === "account" && <NotificationSettings />}
           {active === "account" && <Sessions />}
           {active === "tokens" && <Tokens workspaces={me.workspaces} />}
           {active === "instance" && <InstanceAccess />}

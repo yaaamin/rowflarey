@@ -174,6 +174,17 @@ Simplified from the plan:
 - Comments post after the server confirms them, not optimistically. The button shows "Sending..." in the meantime.
 - Activity entries are not grouped by actor and minute. Each write is one entry.
 
+Step 5 (bell, list and settings) is implemented. Nothing has been run yet, including in a browser.
+
+- `src/web/NotificationBell.tsx`: a bell with an unread badge (99+ cap) and a list popover.
+  - Each item shows the actor, the record title, the excerpt, and the base name with a relative time. Unread items are highlighted.
+  - Clicking an item marks it read and opens `/base/:base/:table?record=:id`.
+  - The popover has Mark all read, Show older, and a link to the notification settings.
+- The bell is in the `BasePage` header after undo and redo, and in the `Home` header before the account menu.
+- `src/web/pages/NotificationSettings.tsx` is a **Notifications** card under Settings → Account with the mention email setting. It is disabled when the instance has no mail, and notes when the email address is unconfirmed.
+- `src/web/ui.tsx` adds a `bell` icon. `src/web/styles.css` styles the bell and list. `relativeTime` moved to `src/web/notifications.ts`.
+- Tests: `test/unit/relative-time.test.ts`.
+
 ## User checks
 
 None have run. Recommended later: `bun run typecheck`, `bun run test`, a two-account manual mention test with and without mail configured, a restricted base and an enterprise base, and the record dialog at 390, 768 and 1440 px in both themes.

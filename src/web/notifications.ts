@@ -71,3 +71,12 @@ export interface NotificationSettings {
 
 /** The last known unread count, without subscribing. */
 export const currentUnread = () => unread;
+
+/** "just now", "5 min ago", "3 h ago", then the date. */
+export function relativeTime(at: number, now = Date.now()) {
+  const s = Math.round((now - at) / 1000);
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}

@@ -8,6 +8,7 @@ import { formatDate } from "./editors";
 import { Avatar, confirmDialog, Spinner } from "../ui";
 import { toastError } from "../toast";
 import { decodeMentions, encodeMentions } from "./mentions";
+import { relativeTime } from "../notifications";
 
 const MENTION_OR_URL = /@\[([A-Za-z0-9_]{3,40})\]|https?:\/\/[^\s<>"]+/g;
 const COMMENT_LIMIT = 10_000;
@@ -42,14 +43,6 @@ export default function RecordPanel({ client, tableId, rowId, revision }: { clie
 
 function personName(client: BaseClient, id: string, fallback?: string) {
   return client.members.find(m => m.id === id)?.name ?? fallback ?? "Former member";
-}
-
-function relativeTime(at: number) {
-  const s = Math.round((Date.now() - at) / 1000);
-  if (s < 45) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return formatDate(at, true);
 }
 
 /** Text with mention chips and links. Everything else is plain text; nothing is parsed as HTML. */

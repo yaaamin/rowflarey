@@ -137,7 +137,7 @@ export async function recovery(command, dir, env = process.env) {
     const call = remote(env, capture);
     await mkdir(dir, { mode: 0o700 });
     const counts = { bases: 0, rows: 0, files: 0, fileBytes: 0 };
-    manifest = { version: 2, d1: 11, storage: 3, keyId: env.ARCHIVE_KEY_ID, ...capture, counts, parts: [] };
+    manifest = { version: 2, d1: 12, storage: 3, keyId: env.ARCHIVE_KEY_ID, ...capture, counts, parts: [] };
     for await (const bytes of walk(call, manifest.at, counts)) {
       const i = manifest.parts.length;
       await save(`${i}.bin`, encrypt(key, `${capture.id}:${i}`, bytes));
@@ -147,7 +147,7 @@ export async function recovery(command, dir, env = process.env) {
     await compare(call, manifest);
   } else {
     manifest = JSON.parse(decrypt(key, "manifest", await readFile(file("manifest.bin"))));
-    if (manifest.version !== 2 || manifest.d1 !== 11 || manifest.storage !== 3 || manifest.keyId !== env.ARCHIVE_KEY_ID || !manifest.parts?.length) throw new Error("Wrong archive version or key ID");
+    if (manifest.version !== 2 || manifest.d1 !== 12 || manifest.storage !== 3 || manifest.keyId !== env.ARCHIVE_KEY_ID || !manifest.parts?.length) throw new Error("Wrong archive version or key ID");
   }
   const { id, at, parts } = manifest;
   const digest = hash(encode(manifest));

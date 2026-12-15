@@ -133,6 +133,28 @@ Step 2 (comments, routes, mentions and permissions) is implemented. Nothing has 
 - Change from the plan: the Activity tab lists record changes only. Comments have their own tab, and the API does not merge them into activity.
 - Tests: `test/worker/comments.test.ts`.
 
+Step 3 (notifications, email and settings) is implemented. Nothing has been run yet.
+
+- `migrations/0012_notifications.sql` adds:
+  - `notifications`, unique per base, comment, recipient and kind. Its foreign keys cascade on membership, base and workspace deletion.
+  - `notification_settings`. A missing row means mention emails are on.
+  - `src/worker/schema.ts` applies the migration at runtime.
+- `src/worker/notifications.ts`:
+  - `deliverMentions` inserts the notifications, pings the recipients' open sockets on that base through `BaseDO.notifyUsers`, and sends emails in the background through `instanceMailer`.
+  - `withdrawComment` deletes unread notifications when a comment is deleted. `expireNotifications` runs in the scheduled cleanup.
+  - Emails go only to verified addresses with mention emails on, capped at 10 per hour. The subject and body contain the actor, record title, base name, an excerpt (none on restricted or policy bases) and a deep link `/base/:base/:table?record=:id`.
+  - Routes, browser session only: `GET /api/notifications` (`?unread=1`, `?before=`), `GET /api/notifications/count`, `POST /api/notifications/read` (`ids`, `all`, or `baseId`/`tableId`/`rowId`), and `GET` and `PUT /api/notifications/settings`.
+  - The inbox and count hide notifications for bases the person can no longer open.
+- `src/worker/routes-comments.ts` delivers notifications after add and edit, and withdraws them after delete. `BaseDO.commentOp` adds the record title.
+- Recovery: D1 archives move to schema 12 and include `notification_settings`. `notifications` is on the excluded list. The control-plane, page, command-line and documentation references are updated.
+- Tests: `test/worker/notifications.test.ts`.
+
+Departures from the plan, to review:
+
+- Delivery runs in the comment request, not as a base Durable Object job. Mentions were already checked against current access when the comment was saved, and the unique key stops duplicates.
+- A failed email is logged and not retried. The in-app notification is unaffected.
+- Emails go only to verified addresses, so a mistyped or unconfirmed address never receives record details. On instances where people never confirmed their email, nobody gets mention emails until they do.
+
 ## User checks
 
 None have run. Recommended later: `bun run typecheck`, `bun run test`, a two-account manual mention test with and without mail configured, a restricted base and an enterprise base, and the record dialog at 390, 768 and 1440 px in both themes.

@@ -43,6 +43,8 @@ const toComment = (r: StoredComment): RecordComment => ({
 
 export interface CommentChange {
   comment: RecordComment;
+  /** The record's primary field text, for notifications. */
+  recordTitle: string;
   /** People to notify: mentions this change added, without the author. */
   mentioned: string[];
 }
@@ -69,7 +71,7 @@ export class RecordComments {
    * Applies one change. `allowed` lists the user IDs the caller may mention (checked against D1 by the Worker);
    * other mention tokens stay in the text but are not recorded. `moderator` may delete anyone's comment.
    */
-  apply(actor: { userId: string; name: string }, op: CommentOp, allowed: ReadonlySet<string>, moderator: boolean, now = Date.now()): CommentChange {
+  apply(actor: { userId: string; name: string }, op: CommentOp, allowed: ReadonlySet<string>, moderator: boolean, now = Date.now()): Omit<CommentChange, "recordTitle"> {
     const mentionsOf = (body: string) => mentionsIn(body).filter(id => allowed.has(id));
     const notify = (ids: string[]) => ids.filter(id => id !== actor.userId);
     switch (op.op) {

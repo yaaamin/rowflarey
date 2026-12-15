@@ -470,9 +470,27 @@ export class BaseDO extends DurableObject<Env> {
 
   /** `allowed` holds the user IDs the Worker found may open this base; mentions of anyone else are not recorded. */
   commentOp(actor: Actor, op: CommentOp, allowed: string[], moderator: boolean): Result<CommentChange> {
-    const res = this.commentSafe(() => this.commentStore.apply(actor, op, new Set(allowed), moderator));
+    const res = this.commentSafe(() => {
+      const change = this.commentStore.apply(actor, op, new Set(allowed), moderator);
+      return { ...change, recordTitle: this.store.recordTitle(change.comment.tableId, change.comment.rowId) || "Unnamed record" };
+    });
     if (res.ok) this.broadcast({ type: "comments", tableId: res.value.comment.tableId, rowId: res.value.comment.rowId });
     return res;
+  }
+
+  /** Tells these people's open sockets on this base to refresh their notifications. */
+  notifyUsers(userIds: string[]) {
+    const data = JSON.stringify({ type: "notification" } satisfies ServerMessage);
+    for (const id of new Set(userIds)) {
+      for (const ws of this.ctx.getWebSockets(id)) {
+        if (!activeSocket(ws)) continue;
+        try {
+          ws.send(data);
+        } catch {
+          // Closing; the client polls as well.
+        }
+      }
+    }
   }
 
   activity(tableId: string, rowId: number, before?: number): Result<{ entries: ActivityEntry[]; next: number | null }> {

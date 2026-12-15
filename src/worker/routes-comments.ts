@@ -6,6 +6,7 @@ import type { Env } from "./env";
 import { can } from "../shared/permissions";
 import { mentionsIn, type CommentOp } from "./base/comments";
 import { failure } from "./hosting";
+import { deliverMentions, withdrawComment } from "./notifications";
 
 export const commentRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -78,7 +79,15 @@ function unwrap<T>(r: { ok: true; value: T } | { ok: false; error: string; statu
 async function change(c: AppContext, a: BaseAccess, op: CommentOp, text?: string) {
   const ids = text === undefined ? [] : mentionsIn(text);
   const allowed = ids.length ? (await mentionable(c.env, a.base.workspace_id, a.base.id, { ids })).map(m => m.id) : [];
-  return unwrap(await a.stub.commentOp(a.actor, op, allowed, can(a.role, "members")));
+  const res = unwrap(await a.stub.commentOp(a.actor, op, allowed, can(a.role, "members")));
+  if (op.op === "delete") await withdrawComment(c.env, a.base.id, res.comment.id);
+  else if (res.mentioned.length) {
+    await deliverMentions(c.env, {
+      workspaceId: a.base.workspace_id, base: { id: a.base.id, name: a.base.name, restricted: a.restricted }, actor: a.actor, change: res,
+      origin: (c.env.APP_URL || new URL(c.req.url).origin).replace(/\/$/, ""), stub: a.stub, waitUntil: p => c.executionCtx.waitUntil(p),
+    });
+  }
+  return res;
 }
 
 commentRoutes.get("/bases/:base/mentionable", async c => {

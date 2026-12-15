@@ -4,7 +4,7 @@ This is an offline operator workflow for issue 14. It has not been qualified on 
 
 ## Access and prerequisites
 
-Use the same application revision on both ends. The version 2 command archives D1 schema 0011 and base storage version 3. Archives from storage version 2 restore only with the release that captured them. The version 1 per-component fixtures in [deployment profiles](deployment-profiles.md) are separate and not interchangeable with this format.
+Use the same application revision on both ends. The version 2 command archives D1 schema 0012 and base storage version 3. Notification settings are archived; notifications are not. Archives from storage version 2 restore only with the release that captured them. The version 1 per-component fixtures in [deployment profiles](deployment-profiles.md) are separate and not interchangeable with this format.
 
 Use a trusted operator host with Node.js 22 and enough disk for the archive. The operator can read all user data. Supply variables through a secret manager, not command arguments or source control. Generate each random secret independently with `openssl rand -hex 32`.
 

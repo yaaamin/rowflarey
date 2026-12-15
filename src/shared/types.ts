@@ -381,7 +381,28 @@ export type ServerMessage =
   | { type: "automations" }
   | { type: "aiProgress"; progress: AiProgress[] }
   /** A record's comments changed; an open record panel refetches them. Activity follows row messages. */
-  | { type: "comments"; tableId: string; rowId: number };
+  | { type: "comments"; tableId: string; rowId: number }
+  /** Sent only to the recipient's own sockets: refresh the notification count. */
+  | { type: "notification" };
+
+/** An in-app notification, newest first in the inbox. */
+export interface AppNotification {
+  id: string;
+  kind: "mention";
+  workspaceId: string;
+  baseId: string;
+  baseName: string;
+  tableId: string;
+  rowId: number;
+  commentId: number;
+  actorId: string;
+  actorName: string;
+  recordTitle: string;
+  /** Empty for restricted bases and bases with a data policy. */
+  excerpt: string;
+  createdAt: number;
+  readAt: number | null;
+}
 
 /** A comment on a record. Mentions in `body` are written @[userId]; `mentions` lists those recorded. */
 export interface RecordComment {

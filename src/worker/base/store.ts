@@ -970,6 +970,12 @@ export class BaseStore {
     }
   }
 
+  /** A record's primary field text, or undefined when the table or record is gone. */
+  recordTitle(tableId: string, id: number): string | undefined {
+    if (!this.c.tables.has(tableId)) return undefined;
+    return this.titlesOf(tableId, [id]).get(id);
+  }
+
   /** Primary field text of records, as link cells show it. */
   private titlesOf(tableId: string, ids: number[]): Map<number, string> {
     const out = new Map<number, string>();

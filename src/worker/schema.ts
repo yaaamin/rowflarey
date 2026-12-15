@@ -13,8 +13,9 @@ import m0009 from "../../migrations/0009_capabilities.sql";
 import m0010 from "../../migrations/0010_service_accounts.sql";
 
 import m0011 from "../../migrations/0011_enterprise.sql";
+import m0012 from "../../migrations/0012_notifications.sql";
 
-const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007], [8, m0008], [9, m0009], [10, m0010], [11, m0011]];
+const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007], [8, m0008], [9, m0009], [10, m0010], [11, m0011], [12, m0012]];
 
 let ready: Promise<void> | null = null;
 

@@ -72,6 +72,19 @@ Decided on 2026-12-15:
 - **Email timing:** one email per mention, sent right away. The cap is 10 per recipient per hour. Mentions over the cap stay in-app only.
 - **Mention picker:** lists only people with access to the base. There is no hint that other people exist.
 
+Round 2, accepted as recommended:
+
+- **Undo label:** the client sends an optional `reason: "undo"` on rowOps. It is used only as a label. Restores (a create with `restoreRevision`) are labelled `Restored`.
+- **Actor names:** activity saves the actor's display name at write time. Labels: `Form submission` (empty actor), `AI` (`ai`), `Service account: <name>` (`svc_…`) and `Automation: <name>` (`auto:<id>`). Names stay readable after a member leaves.
+- **Deleted schema:** entries for a deleted field show "Deleted field changed" without values. `deleteTable` deletes that table's `_comments` and `_activity` in the same transaction.
+- **Comment format:** plain text with line breaks kept and clickable web links. Mentions are stored as `@[usr_id]` and shown with the person's current name. The limit is 10,000 characters. No markdown.
+- **Edit and delete:** an edit notifies only people it newly mentions. Deleting a comment removes its unread notifications. Self-mentions never notify. There is no time limit on edits, and edited comments show "edited".
+- **Email excerpt:** up to 200 characters. Bases with an enterprise policy or base access restrictions get no excerpt, only the actor, record, base and link.
+- **Real-time:** the base Durable Object pushes `{ type: "notification" }` through `getWebSockets(userId)` when the recipient has that base open. Otherwise the 60-second and window-focus checks apply.
+- **Placement:** the bell goes in the `BasePage` header next to presence and undo/redo, and in the `Home` header. A **Notifications** section under Settings → Account holds the email setting, which is stored on the server.
+- **Member removal:** `notifications` has foreign keys to `members(workspace_id, user_id)`, `bases(id)` and `workspaces(id)` with `ON DELETE CASCADE`. Comments stay with the saved author name.
+- **Recovery:** add `_comments` and `_activity` to `fixed` in `src/worker/recovery/base.ts` and raise the archive `storageVersion` to 3. Add `notification_settings`, but not `notifications`, to the D1 `columns` in `src/worker/recovery/control-plane.ts`.
+
 ## Implementation steps
 
 1. Storage version 3 and the activity write path in `history.ts` and `store.ts`, with tests for each mutation kind, undo, bulk jobs, restore and retention.

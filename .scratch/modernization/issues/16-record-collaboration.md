@@ -155,6 +155,25 @@ Departures from the plan, to review:
 - A failed email is logged and not retried. The in-app notification is unaffected.
 - Emails go only to verified addresses, so a mistyped or unconfirmed address never receives record details. On instances where people never confirmed their email, nobody gets mention emails until they do.
 
+Step 4 (record dialog side panel) is implemented. Nothing has been run yet, including in a browser.
+
+- `src/web/base/RecordModal.tsx`: the dialog is up to 1080 px wide, with fields on the left and a sticky side panel on the right. Below 768 px the panel stacks under the fields. Opening a record marks its notifications read when the unread count is above zero.
+- `src/web/base/RecordPanel.tsx`:
+  - **Comments** and **Activity** tabs. The Comments tab shows a count, and the comment draft survives switching tabs.
+  - Threads one level deep, with Reply (pre-fills an @mention of the person answered), Edit (own comments), and Delete (own comments, or any comment for workspace admins and owners).
+  - Comment text is rendered as plain text. Mention chips and `http(s)` links are the only markup, and links open with `noopener noreferrer nofollow`.
+  - The composer has an `@` picker backed by `/mentionable`, with arrow keys, Enter or Tab to pick and Escape to close; Escape does not close the dialog. Ctrl or Cmd+Enter sends. A character countdown appears near the 10,000 limit.
+  - Activity lists entries newest first with an actor label per source, and each field change as old → new. Deleted fields show "Deleted field changed". It refetches whenever the record's revision changes, and older entries load in pages.
+- `src/web/base/mentions.ts`: the composer shows @Name and stores `@[id]`. Longer names match first, and only names picked from the list are converted.
+- `src/web/base/client.ts`: comment, activity and mentionable calls, `onComments` for the `comments` socket message, and the `notification` message refreshes the unread count. `src/web/notifications.ts` holds the shared unread count, with a 60-second poll and refresh on window focus.
+- `src/web/base/base.css`: panel, thread, picker and activity styles.
+- Tests: `test/unit/mentions.test.ts`.
+
+Simplified from the plan:
+
+- Comments post after the server confirms them, not optimistically. The button shows "Sending..." in the meantime.
+- Activity entries are not grouped by actor and minute. Each write is one entry.
+
 ## User checks
 
 None have run. Recommended later: `bun run typecheck`, `bun run test`, a two-account manual mention test with and without mail configured, a restricted base and an enterprise base, and the record dialog at 390, 768 and 1440 px in both themes.

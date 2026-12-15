@@ -209,6 +209,26 @@ The app's own API (session cookie) has `GET /api/workspaces/{workspaceId}/usage`
 { "plan": { "name": "Self-hosted", "paid": true }, "usage": [{ "key": "bases", "label": "Bases", "used": 4, "limit": null }, { "key": "automationRuns", "label": "Automation runs this month in the busiest base", "used": 120, "limit": 10000 }] }
 ```
 
+## Comments, activity and notifications
+
+These app routes need a browser session and are not part of the bearer-token record API. Tokens and service accounts get 403. Write requests require `x-rf: 1`. Base routes need read access to the base, so viewers can comment. See the [security model](security-model.md#record-comments-activity-and-notifications) for who can be mentioned and what is kept.
+
+| Route | Body or query | Answer |
+| --- | --- | --- |
+| `GET /api/bases/{baseId}/records/{tableId}/{recordId}/comments` | `?before={commentId}` for older comments | `{ "comments": [...], "next": id or null, "total" }`. Up to 100 comments per page, oldest first within the page. |
+| `POST /api/bases/{baseId}/records/{tableId}/{recordId}/comments` | `{ "body", "parentId"? }` | 201 with `{ "comment" }`. The body is plain text of 1 to 10,000 characters. Write a mention as `@[userId]`. A reply to a reply joins the first comment's thread. |
+| `PATCH /api/bases/{baseId}/comments/{commentId}` | `{ "body" }` | `{ "comment" }`. Author only. Notifies only people the edit newly mentions. |
+| `DELETE /api/bases/{baseId}/comments/{commentId}` | none | `{ "comment" }` marked `deleted`. Author, workspace admin or owner. |
+| `GET /api/bases/{baseId}/mentionable` | `?q=` name or email | `{ "people": [{ "id", "name", "email" }] }`, up to 20 people who can open the base. |
+| `GET /api/bases/{baseId}/records/{tableId}/{recordId}/activity` | `?before={entryId}` | `{ "entries": [...], "next" }`, newest first, 50 per page. Each entry has `kind` (`create`, `restore`, `update` or `delete`), `source` (`user`, `undo`, `bulk`, `import`, `automation`, `ai`, `service`, `form` or `system`), the actor, the time and, for updates, `fields` with `{ "from", "to" }` per field ID. |
+| `GET /api/notifications` | `?unread=1`, `?before={createdAt}` | `{ "notifications": [...], "next", "unread" }`, newest first, 50 per page. |
+| `GET /api/notifications/count` | none | `{ "unread" }` |
+| `POST /api/notifications/read` | `{ "ids": [...] }`, `{ "all": true }` or `{ "baseId", "tableId", "rowId" }` | `{ "unread" }` |
+| `GET /api/notifications/settings` | none | `{ "emailMentions", "emailAvailable", "emailVerified" }` |
+| `PUT /api/notifications/settings` | `{ "emailMentions": true or false }` | `{ "emailMentions" }` |
+
+Record writes through `POST /api/bases/{baseId}/rows` accept `"reason": "undo"`. It only labels the change in activity. The base WebSocket sends `{ "type": "comments", "tableId", "rowId" }` when a record's comments change. It sends `{ "type": "notification" }` only to a mentioned person's own sockets.
+
 ## Account routes
 
 Used by the app's login pages (JSON bodies; they need no token):

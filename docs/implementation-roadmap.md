@@ -4,7 +4,7 @@ This is the approved target for an independent AGPL-3.0-only product. Keep the e
 
 ## Implementation progress
 
-Thirteen of 15 issues await user validation. Issues 14 and 15 are in progress. No issues have been closed. Issue 08 needs benchmark results. Issue 09 needs cache and render measurements. Issue 10 needs frame times and memory measurements. Issue 11 needs comparative screenshots and visual review. Issues 12 and 13 need provider trials.
+Fourteen of 16 issues await user validation. Issues 14 and 15 are in progress. No issues have been closed. Issue 08 needs benchmark results. Issue 09 needs cache and render measurements. Issue 10 needs frame times and memory measurements. Issue 11 needs comparative screenshots and visual review. Issues 12 and 13 need provider trials.
 
 | Issue | Phase | Status | Changes or planned work |
 | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ Thirteen of 15 issues await user validation. Issues 14 and 15 are in progress. N
 | [13. Storage](../.scratch/modernization/issues/13-storage.md) | 9 | Awaiting user validation | Added [external S3 storage](self-hosting.md#external-attachment-storage) for attachments, imports, AI reads and cleanup. R2 remains the default. Provider comparison is pending. |
 | [14. Recovery](../.scratch/modernization/issues/14-recovery.md) | 9 | In progress | Added [offline recovery commands](recovery.md), paged encrypted archives, restore isolation, separate promotion, Linux volume ownership checks and a [drill recorder](recovery.md#recording-a-trial) for data loss, outage and duplicate delivery. Cross-profile restoration and externally fenced failover trials remain open. |
 | [15. Release](../.scratch/modernization/issues/15-release.md) | 10 | In progress | Added [candidate notes](candidate-notes.md), [operation logs](self-hosting.md#operation-logs), [manual staging](release-qualification.md#cloudflare-staging-rehearsal), native image checks, [Worker benchmarks](performance-targets.md#automated-worker-measurements), [Helm upgrade rehearsal](release-qualification.md#helm-upgrade-rehearsal), manual GHCR publication and a per-commit [qualification report](release-qualification.md#qualification-report). Execution, publication and measured results remain pending. |
+| [16. Record collaboration](../.scratch/modernization/issues/16-record-collaboration.md) | 11 | Awaiting user validation | Added record comments with @mentions, per-record activity, in-app notifications and optional mention emails through instance mail. Base storage moves to version 3 and D1 to migration 0012. |
 
 ### Pending validation for issues 01 through 13
 
@@ -40,6 +41,13 @@ Thirteen of 15 issues await user validation. Issues 14 and 15 are in progress. N
 
 - Rehearse migrations 0010 and 0011, then check provider sign-in, reader isolation, credential rotation, audit history and queued operations against [issue 12](../.scratch/modernization/issues/12-enterprise.md).
 - Run the [attachment contract](../.scratch/modernization/issues/13-storage.md) with local R2 and a disposable S3 bucket. Repeat the file workflow on Cloudflare staging.
+
+### Pending validation for issue 16
+
+- Rehearse base storage version 3 and migration `0012_notifications.sql` on a copy. Base archives from storage version 2 restore only with the release that captured them.
+- With two accounts, check comments, replies, edits, deletes, the mention picker and live updates. Repeat on a restricted base, a base with a data policy and after suspending the mentioned account.
+- Check activity after cell edits, undo, bulk updates, imports, automations, AI fields, form submissions and record restore.
+- Check the bell, unread count, mark read and deep links across bases. Send a mention email with mail configured and confirm the hourly cap and the opt-out. Review the record dialog and notification list at 390, 768 and 1440 pixels in both themes. Follow [issue 16](../.scratch/modernization/issues/16-record-collaboration.md).
 
 Record results in the linked issue before marking it closed. The [local specification](../.scratch/modernization/spec.md) describes the tracking conventions.
 
@@ -60,6 +68,7 @@ Phase numbers identify work areas. The visual redesign starts in phase 1, indepe
 | 8 | Enterprise controls | Enforce fine-grained permissions, integration identities and authentication policies across all callers. |
 | 9 | Operations | Publish independent artifacts, restore portable backups and assess [failover](deployment-profiles.md). |
 | 10 | Release qualification | Publish measured limits per profile. Avoid unsupported capacity and availability claims. |
+| 11 | Record collaboration | Comments, mentions, activity and notifications follow current base access on every read and delivery. |
 
 ## Backend contracts
 

@@ -1,6 +1,6 @@
 # Record comments, activity and notifications
 
-Status: In progress
+Status: Awaiting user validation
 Phase: 11
 Blocked by: 04, 05, 06, 12
 
@@ -185,6 +185,24 @@ Step 5 (bell, list and settings) is implemented. Nothing has been run yet, inclu
 - `src/web/ui.tsx` adds a `bell` icon. `src/web/styles.css` styles the bell and list. `relativeTime` moved to `src/web/notifications.ts`.
 - Tests: `test/unit/relative-time.test.ts`.
 
+Step 6 (documentation) is complete:
+
+- `docs/security-model.md` has a new section, [Record comments, activity and notifications](../../../docs/security-model.md#record-comments-activity-and-notifications).
+- `docs/api.md` has a new section, Comments, activity and notifications.
+- `docs/implementation-roadmap.md` has the issue 16 row, phase 11 and its validation list.
+- `docs/recovery.md` and `docs/deployment-profiles.md` were updated in earlier steps.
+
 ## User checks
 
-None have run. Recommended later: `bun run typecheck`, `bun run test`, a two-account manual mention test with and without mail configured, a restricted base and an enterprise base, and the record dialog at 390, 768 and 1440 px in both themes.
+None have run.
+
+1. Run `bun run typecheck`.
+2. Run `bun run test test/worker/activity.test.ts test/worker/comments.test.ts test/worker/notifications.test.ts test/worker/revisions.test.ts test/worker/recovery.test.ts test/worker/recovery-base.test.ts test/worker/recovery-maintenance.test.ts test/worker/jobs.test.ts test/unit/mentions.test.ts test/unit/relative-time.test.ts test/unit/recovery-cli.test.ts`, then the full `bun run test` and `bun run build`.
+3. Rehearse base storage version 3 and D1 migration 0012 on a copy, then capture and restore one base and the D1 archive.
+4. With two accounts, check:
+   - comments, replies, edits, deletes, the mention picker and live updates;
+   - restricted bases, enterprise policy bases and suspended accounts;
+   - activity after edits, undo, bulk updates, imports, automations, AI fields, forms and restores;
+   - the bell, mark read and deep links across bases;
+   - mention emails, the hourly cap and the opt-out, with instance mail configured.
+5. Review the record dialog and notification list at 390, 768 and 1440 px in both themes.

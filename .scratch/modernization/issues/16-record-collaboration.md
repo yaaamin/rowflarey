@@ -1,0 +1,86 @@
+# Record comments, activity and notifications
+
+Status: Planned
+Phase: 11
+Blocked by: 04, 05, 06, 12
+
+Add a side panel to the record dialog with comments and record activity. Comments can mention people who can open the record. Mentions and replies create in-app notifications and, when instance mail is configured, email notifications. Apply current permissions and enterprise policies to every list, mention and delivery.
+
+## Baseline findings
+
+- `src/web/base/RecordModal.tsx` renders fields only. There is no comment model anywhere in `src`.
+- `src/worker/base/history.ts` keeps each row's current cells, `revision` and per-field `versions` clocks. `_changes` stores only changed table IDs for WebSocket replay, capped at 1024 events. No old or new cell values are kept, so activity can only start from the release that adds it. There is no backfill.
+- Records live in the base Durable Object SQLite (`src/worker/base-do.ts`, `src/worker/base/store.ts`). Membership, grants, restricted bases (`base_readers`) and enterprise policies (`enterprise_policies`, `enterprise_members`) live in D1.
+- `instanceMailer(env)` in `src/worker/account-mail.ts` sends account mail through Cloudflare Email Service, Resend or SMTP, or returns null. Workspace mail (`workspace_mail`) is reserved for automation steps.
+
+## Design
+
+### Storage
+
+Base Durable Object, new storage version 3 in `migrateHistory`:
+
+- `_comments(id, table_id, row_id, parent_id, author, body, mentions, created_at, edited_at, deleted_at)` with an index on `(table_id, row_id, created_at)`. `body` is plain text with mention tokens `@[usr_xxx]`. `mentions` is a JSON list of user IDs resolved when the comment is saved.
+- `_activity(seq, table_id, row_id, actor, source, at, kind, fields)` with an index on `(table_id, row_id, seq)`. `kind` is `create`, `update`, `delete`, `restore` or `comment`. `source` is `user`, `bulk`, `automation:<id>`, `ai`, `undo` or `import`. `fields` holds `{fieldId: {from, to}}` for changed fields. Link, attachment and long text values are summarised, not copied in full. The row is written in the same transaction as `RecordHistory.save`, `archive` and `restore`, and the `seq` is shared with `_changes`.
+- Retention: delete activity older than 90 days during the existing alarm cleanup. Comments are kept until the record is permanently purged. They are archived with the record in `_deleted` and come back when the record is restored within 30 days.
+
+D1, migration `0012_notifications.sql`:
+
+- `notifications(id, user_id, workspace_id, base_id, table_id, row_id, comment_id, kind, actor_id, excerpt, created_at, read_at, emailed_at)` with an index on `(user_id, read_at, created_at)`.
+- `notification_settings(user_id, email_mentions, email_replies, updated_at)`.
+
+### Who can do what
+
+- Read comments and activity: anyone who can open the record in the full client (`read` capability). Limited enterprise readers use the reader API, which gets neither. Hide activity values for fields the caller cannot see.
+- Write comments: anyone with `read`, viewers included. Authors can edit and delete their own comments. Base admins can delete any comment. Deletion leaves a placeholder that keeps the thread structure.
+- Mention candidates: workspace members and effective grants with access to the base. For restricted bases, only owners and `base_readers`. For bases with an enterprise policy, only full-access owners. Exclude suspended accounts, service accounts and pending invites. The server re-checks every mention when the comment is saved. A user who loses access stops receiving notifications and sees nothing new.
+
+### API
+
+- `GET /api/bases/:base/tables/:table/records/:id/comments?cursor=`, plus `POST`, `PATCH /:comment` and `DELETE /:comment`.
+- `GET /api/bases/:base/tables/:table/records/:id/activity?cursor=`, which merges activity rows and comment events into one feed, newest first, paged.
+- `GET /api/bases/:base/mentionable?q=`, for the mention picker. It returns name, email and avatar initials, limited to 20 results.
+- `GET /api/notifications?cursor=&unread=1`, `POST /api/notifications/read` (IDs or all), and `GET` and `PUT /api/notifications/settings`.
+- WebSocket: a base broadcast of `{ type: "comments", tableId, rowId }` and `{ type: "activity", tableId, rowId }`, so an open record panel refreshes.
+
+### Delivery
+
+1. The base Durable Object saves the comment and its activity row, then enqueues one notification job per recipient using the existing job machinery, which protects against duplicate delivery.
+2. The job re-checks the recipient's access, inserts the D1 notification and, if instance mail is configured and the user has email enabled, sends one email. The email contains the actor, the record title, the base name, an excerpt and a deep link to `/b/:base/:table/:view?record=:id`. It does not include other field values.
+3. Mail is rate-limited per recipient, reusing the `underMailLimit` pattern. Mail failures are logged and retried with the job. An in-app notification never waits on mail.
+4. The web client polls the unread count every 60 seconds and when the window regains focus. Per-user push over WebSocket is out of scope.
+
+### Web
+
+- `RecordModal.tsx`: a two-column layout with fields on the left and a side panel with **Comments** and **Activity** tabs on the right. Below 768 px the panel stacks under the fields as tabs.
+- Comments: a thread list, a composer with an `@` picker that uses the `Combobox` component, Ctrl/Cmd+Enter to send, edit and delete on own comments, and optimistic posting with rollback on error.
+- Activity: entries grouped by actor and minute, field name with old and new values using the existing cell renderers, and "Activity starts on <release date>" at the end of the list.
+- Notifications: a bell with an unread badge in the workspace header, a popover listing notifications, mark-all-read, clicking an item opens the record, and a settings link under account preferences.
+
+### Out of scope for the first version
+
+Rich text and attachments in comments, reactions, notifications for watched records, field-change notifications, digests, and REST v1 and MCP access to comments.
+
+## Open decisions
+
+Decided on 2026-12-15:
+
+- **Who comments:** anyone with `read` access to the record, including viewers.
+- **Activity retention:** 90 days, purged by the cleanup alarm. The window will be configurable later.
+- **Notification triggers:** @mentions only. Replies, comments on owned records and watched records come later.
+- **Mail source:** instance mail (`instanceMailer`). On when configured, and each user can opt out. Workspace mail stays for automations.
+- **Bulk changes:** one activity entry per affected row, with old and new values. Entries are labelled with their source: `Bulk update`, `Automation: <name>`, `AI` or `Undo`. Imports log only `Created by import`, without values.
+- **Email timing:** one email per mention, sent right away. The cap is 10 per recipient per hour. Mentions over the cap stay in-app only.
+- **Mention picker:** lists only people with access to the base. There is no hint that other people exist.
+
+## Implementation steps
+
+1. Storage version 3 and the activity write path in `history.ts` and `store.ts`, with tests for each mutation kind, undo, bulk jobs, restore and retention.
+2. Comments in the base Durable Object, the routes, mention resolution and permission checks, with tests for restricted and enterprise bases.
+3. The D1 migration, the notification job, the mail template and settings, with tests that mailer null, rate limits and revoked access all suppress delivery.
+4. The record dialog side panel, the comments UI and the activity UI.
+5. The notification bell, popover and settings.
+6. Docs: `security-model.md` (comments, retention, mail contents), `api.md`, and a roadmap row for issue 16.
+
+## User checks
+
+None have run. Recommended later: `bun run typecheck`, `bun run test`, a two-account manual mention test with and without mail configured, a restricted base and an enterprise base, and the record dialog at 390, 768 and 1440 px in both themes.

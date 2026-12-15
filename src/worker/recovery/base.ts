@@ -111,7 +111,8 @@ function capture(s: BaseStore, baseId: string, capturedAt: number, exporting: bo
       if (remaining < 0) throw new Error("Base archive exceeds 4 MiB");
       rows.push(values);
     }
-    return { name, columns: fields, rows, sequence: sequences.get(name) ?? null };
+    // Match the key order of the manifest schema. Parsing reorders keys, and the checksum covers the serialized form.
+    return { name, columns: fields, sequence: sequences.get(name) ?? null, rows };
   });
 }
 

@@ -234,8 +234,15 @@ describe("base store", () => {
       let steps = 0;
       while (s.hasJobs()) { s.runJobStep(); steps++; }
       expect(steps).toBe(6);
-      const last = s.getRows(p.tasks, s.query(p.tasks, { limit: 0 }).ids.slice(-1))[0];
-      expect(last.cells[fid]).toBe(2599 * 2);
+      // ID-only queries stop at 2000 records, so read every batch.
+      let checked = 0;
+      for (const batch of s.iterateRows(p.tasks)) {
+        for (const row of batch) {
+          expect(row.cells[fid]).toBe(Number(row.cells[hours]) * 2);
+          checked++;
+        }
+      }
+      expect(checked).toBe(2600);
     });
   });
 

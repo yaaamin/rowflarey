@@ -28,7 +28,9 @@ const page = (id: number) => Response.json({ ids: [id], rows: [row(id)], total: 
 function transport() {
   const calls: { signal: AbortSignal; respond: (response: Response) => void }[] = [];
   // Deliberately return responses even after cancellation.
-  vi.stubGlobal("fetch", (_path: string, init: RequestInit) => new Promise<Response>(respond => {
+  vi.stubGlobal("fetch", (path: string, init: RequestInit) => new Promise<Response>(respond => {
+    // Creating a client reads the instance configuration. It is not a query.
+    if (path === "/api/config") return respond(Response.json({}));
     calls.push({ signal: init.signal!, respond });
   }));
   return calls;

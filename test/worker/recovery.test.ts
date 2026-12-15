@@ -61,6 +61,8 @@ it("rejects a wrong key, a mismatched key ID and corrupt ciphertext before writi
 
 it("refuses a target containing only a leftover email code", async () => {
   const key = await keys();
+  // An earlier test removed the settings row. Capture requires exactly one.
+  await db.prepare("INSERT OR IGNORE INTO instance_settings (id, setup_completed_at, signup_policy) VALUES (1, 1, 'open')").run();
   const bytes = await exportControlPlane(db, key);
   await db.prepare("DELETE FROM instance_settings").run();
   await db.prepare("INSERT INTO email_codes(id,email,code_hash,created_at,expires_at) VALUES ('c','user@example.com','hash',1,2)").run();

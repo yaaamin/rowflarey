@@ -4,10 +4,12 @@ import { can } from "../../shared/permissions";
 import { useEffect, useSyncExternalStore } from "react";
 import { BaseMetadata, Channel, EditHistory, PendingEdits, RecordWindows, WINDOW_ROWS } from "./clientState";
 import { BaseSync } from "./baseSync";
-import { ApiError, get, post, type BaseInfo } from "../api";
+import { ApiError, api, get, post, type BaseInfo } from "../api";
+import { refreshUnread } from "../notifications";
 import { toastError } from "../toast";
 import { setLimitContext } from "../limits";
-import type { Cells, Dashboard, Field, FieldOptions, FieldType, Row, Schema, ServerMessage, Table, View, ViewConfig } from "../../shared/types";
+import type { Cells, Dashboard, Field, FieldOptions, FieldType, RecordComment, Row, Schema, ServerMessage, Table, View, ViewConfig } from "../../shared/types";
+import type { ActivityEntry } from "../../worker/base/activity";
 import type { AiProgress } from "../../shared/ai";
 import { displayCell } from "../../shared/cells";
 import { validSummaries, type GroupRun } from "./gridGroups";
@@ -128,6 +130,7 @@ export class BaseClient {
   private metadataChanges = new Channel();
   private dataListeners = new Set<(tableId: string) => void>();
   private autoListeners = new Set<() => void>();
+  private commentListeners = new Set<(tableId: string, rowId: number) => void>();
   /** Button cells waiting for their automation ("fieldId:recordId"). */
   buttonBusy = new Set<string>();
   private get closed() { return this.lifetime.signal.aborted; }
@@ -691,7 +694,7 @@ export class BaseClient {
         // Only advance the guard with the response to this undo or redo, never a live cache value.
         const apply = async (side: "before" | "after") => {
           const updates = edits.map(e => ({ id: e.id, cells: e[side], revision: e.revision }));
-          const result = await this.rowOp({ op: "update", tableId, updates });
+          const result = await this.rowOp({ op: "update", tableId, updates, ...(side === "before" ? { reason: "undo" as const } : {}) });
           const rows = new Map(result.changes.find(c => c.tableId === tableId)?.rows.map(r => [r.id, r] as const));
           for (const edit of edits) edit.revision = rows.get(edit.id)?.revision ?? edit.revision;
         };
@@ -711,7 +714,7 @@ export class BaseClient {
       this.insertIds(tableId, created.map(r => r.id), opts.afterId ?? null, opts.beforeId ?? null);
       if (opts.undo !== false && created.length) {
         const { remove, restore } = this.recordActions(tableId, created);
-        this.history.push({ label: "Create", undo: remove, redo: restore });
+        this.history.push({ label: "Create", undo: () => remove(true), redo: restore });
       }
       return created;
     } catch (e) {
@@ -746,8 +749,9 @@ export class BaseClient {
   private recordActions(tableId: string, records: Row[]) {
     const ids = records.map(r => r.id);
     const revisions = Object.fromEntries(records.map(r => [r.id, r.revision!]));
-    const remove = async () => {
-      await this.rowOp({ op: "delete", tableId, ids, revisions });
+    // Activity labels an undone create as an undo; restoring a deletion is labelled by the server.
+    const remove = async (undo = false) => {
+      await this.rowOp({ op: "delete", tableId, ids, revisions, ...(undo ? { reason: "undo" as const } : {}) });
     };
     const restore = async () => {
       const rows = ids.map(id => ({ id, restoreRevision: revisions[id] }));
@@ -951,6 +955,12 @@ export class BaseClient {
       case "automations":
         for (const l of this.autoListeners) l();
         return;
+      case "comments":
+        for (const l of this.commentListeners) l(msg.tableId, msg.rowId);
+        return;
+      case "notification":
+        void refreshUnread();
+        return;
       case "jobs":
         this.schema = { ...this.schema, jobs: msg.jobs };
         this.emit();
@@ -961,6 +971,48 @@ export class BaseClient {
         return;
     }
   }
+
+  // ---------- comments and activity ----------
+
+  /** Called when someone changes a record's comments; returns the unsubscribe function. */
+  onComments(listener: (tableId: string, rowId: number) => void) {
+    this.commentListeners.add(listener);
+    return () => void this.commentListeners.delete(listener);
+  }
+
+  private recordPath(tableId: string, rowId: number) {
+    return `/api/bases/${this.baseId}/records/${encodeURIComponent(tableId)}/${rowId}`;
+  }
+
+  comments(tableId: string, rowId: number, before?: number) {
+    return get<{ comments: RecordComment[]; next: number | null; total: number }>(`${this.recordPath(tableId, rowId)}/comments${before ? `?before=${before}` : ""}`);
+  }
+
+  addComment(tableId: string, rowId: number, body: string, parentId?: number | null) {
+    return post<{ comment: RecordComment }>(`${this.recordPath(tableId, rowId)}/comments`, { body, parentId: parentId ?? null });
+  }
+
+  editComment(id: number, body: string) {
+    return api<{ comment: RecordComment }>("PATCH", `/api/bases/${this.baseId}/comments/${id}`, { body });
+  }
+
+  deleteComment(id: number) {
+    return api<{ comment: RecordComment }>("DELETE", `/api/bases/${this.baseId}/comments/${id}`);
+  }
+
+  activity(tableId: string, rowId: number, before?: number) {
+    return get<{ entries: ActivityEntry[]; next: number | null }>(`${this.recordPath(tableId, rowId)}/activity${before ? `?before=${before}` : ""}`);
+  }
+
+  mentionable(query: string) {
+    return get<{ people: { id: string; name: string; email: string }[] }>(`/api/bases/${this.baseId}/mentionable?q=${encodeURIComponent(query)}`);
+  }
+
+  /** The signed-in person, for comment authorship. */
+  get me() { return this.info.me; }
+
+  /** Workspace admins and owners may delete anyone's comment. */
+  get moderator() { return can(this.info.role, "members"); }
 
   // ---------- AI fields ----------
 

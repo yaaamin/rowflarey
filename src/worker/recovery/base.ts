@@ -2,13 +2,14 @@ import { z } from "zod";
 import { isSafeId } from "../../shared/ids";
 import { keyTableOf } from "../../shared/matches";
 import { createPhysicalTable } from "../base/physical";
+import { STORAGE_VERSION } from "../base/history";
 import type { BaseStore } from "../base/store";
 import { seal, sha256, unseal, type RecoveryKeys } from "./crypto";
 
 export const fixed = [
   "_meta", "_tables", "_fields", "_views", "_dashboards", "_files", "_keys", "_changes", "_deleted",
   "_jobs", "_job_retry", "_bulk_jobs", "_bulk_rows", "_trigger_wait", "_automations", "_auto_runs",
-  "_ai_cells", "_ai_queue", "_ai_batches",
+  "_ai_cells", "_ai_queue", "_ai_batches", "_comments", "_activity",
 ];
 const limit = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -17,7 +18,7 @@ export const section = z.strictObject({
   rows: z.array(z.array(z.union([z.string(), z.int(), z.null()]))),
 });
 const manifest = z.strictObject({
-  version: z.literal(1), storageVersion: z.literal(2), keyId: z.string().min(1).max(128),
+  version: z.literal(1), storageVersion: z.literal(STORAGE_VERSION), keyId: z.string().min(1).max(128),
   baseId: z.string().regex(/^[A-Za-z0-9_-]+$/), capturedAt: z.int().positive(),
   checksum: z.string().length(64), sections: z.array(section),
 });
@@ -78,7 +79,7 @@ const linkOptions = z.object({
 });
 
 export function baseCatalog(s: BaseStore, baseId: string) {
-  if (s.meta("storageVersion") !== "2" || s.meta("baseId") !== baseId) throw new Error("Wrong base or storage version");
+  if (s.meta("storageVersion") !== String(STORAGE_VERSION) || s.meta("baseId") !== baseId) throw new Error("Wrong base or storage version");
   if (s.one("SELECT 1 FROM _jobs WHERE kind='airtable' LIMIT 1")) throw new Error("Finish the Airtable import before capture");
   return catalog(s);
 }
@@ -119,7 +120,7 @@ function capture(s: BaseStore, baseId: string, capturedAt: number, exporting: bo
 export async function exportBase(s: BaseStore, baseId: string, keys: RecoveryKeys, capturedAt = Date.now()) {
   const sections = capture(s, baseId, capturedAt, true);
   const checksum = await sha256(encoder.encode(JSON.stringify(sections)));
-  const data = manifest.parse({ version: 1, storageVersion: 2, keyId: keys.keyId, baseId, capturedAt, checksum, sections });
+  const data = manifest.parse({ version: 1, storageVersion: STORAGE_VERSION, keyId: keys.keyId, baseId, capturedAt, checksum, sections });
   const bytes = encoder.encode(JSON.stringify(data));
   if (bytes.length > limit) throw new Error("Base archive exceeds 4 MiB");
   return seal(keys.archiveKey, `rowflare:base:1:${baseId}`, bytes);
@@ -145,7 +146,7 @@ export function load(s: BaseStore, part: Section, first = true) {
 }
 
 export function assertFresh(s: BaseStore) {
-  if (s.meta("storageVersion") !== "2" || tableNames(s).some(name => !fixed.includes(name)) || s.one("SELECT 1 FROM sqlite_sequence LIMIT 1")) {
+  if (s.meta("storageVersion") !== String(STORAGE_VERSION) || tableNames(s).some(name => !fixed.includes(name)) || s.one("SELECT 1 FROM sqlite_sequence LIMIT 1")) {
     throw new Error("Recovery target is not fresh");
   }
   for (const name of fixed) {

@@ -4,13 +4,15 @@ const RETAINED_EVENTS = 1024;
 const RESTORE_MS = 30 * 86400000;
 const columns = ["revision INTEGER NOT NULL DEFAULT 0", "versions TEXT NOT NULL DEFAULT '{}'"];
 export const revisionColumns = columns.join(", ");
+/** The base storage layout this code writes; recovery archives must match it. */
+export const STORAGE_VERSION = 3;
 
 // Each step and its checkpoint commit together. Existing rows use SQLite's column
 // defaults without a backfill. The schema version here is independent of view edits.
 export function migrateHistory(storage: DurableObjectStorage) {
   const sql = storage.sql;
   const version = Number(sql.exec("SELECT v FROM _meta WHERE k='storageVersion'").toArray()[0]?.v ?? 0);
-  if (![0, 1, 2].includes(version)) throw new Error("Unsupported base storage version");
+  if (![0, 1, 2, 3].includes(version)) throw new Error("Unsupported base storage version");
   if (version < 1) storage.transactionSync(() => {
     sql.exec("CREATE TABLE _changes (seq INTEGER PRIMARY KEY, tables TEXT NOT NULL)");
     sql.exec(`CREATE TABLE _deleted (table_id TEXT, id INTEGER, revision INTEGER NOT NULL, expires INTEGER NOT NULL,
@@ -30,6 +32,19 @@ export function migrateHistory(storage: DurableObjectStorage) {
     }
     sql.exec("UPDATE _meta SET v='2' WHERE k='storageVersion'");
   }
+  // Record comments and per-record activity. Both are keyed by table and record ID, which
+  // AUTOINCREMENT never reuses, so they survive a delete and restore of the same record.
+  if (version < 3) storage.transactionSync(() => {
+    sql.exec(`CREATE TABLE IF NOT EXISTS _comments (id INTEGER PRIMARY KEY AUTOINCREMENT, table_id TEXT NOT NULL, row_id INTEGER NOT NULL,
+      parent_id INTEGER, author TEXT NOT NULL, author_name TEXT NOT NULL, body TEXT NOT NULL, mentions TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL, edited_at INTEGER, deleted_at INTEGER)`);
+    sql.exec("CREATE INDEX IF NOT EXISTS _comments_record ON _comments(table_id, row_id, id)");
+    sql.exec(`CREATE TABLE IF NOT EXISTS _activity (id INTEGER PRIMARY KEY, table_id TEXT NOT NULL, row_id INTEGER NOT NULL, seq INTEGER NOT NULL,
+      at INTEGER NOT NULL, actor TEXT NOT NULL, actor_name TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, fields TEXT)`);
+    sql.exec("CREATE INDEX IF NOT EXISTS _activity_record ON _activity(table_id, row_id, id)");
+    sql.exec("CREATE INDEX IF NOT EXISTS _activity_age ON _activity(at)");
+    sql.exec("UPDATE _meta SET v='3' WHERE k='storageVersion'");
+  });
 }
 
 interface Versioned {

@@ -74,3 +74,5 @@
   .open { padding: 16px 12px; gap: 12px; }
   .tile { width: 40px; height: 40px; font-size: 14px; }
 }
+.bell { margin-left: auto; }
+.bell + .account { margin-left: 0; }

@@ -16,6 +16,7 @@ import { patch, post } from "../api";
 import { toast, toastError } from "../toast";
 import { listAutomations } from "../auto/api";
 import { useAppearance, useMedia, usePreference } from "../preferences";
+import { NotificationBell } from "../NotificationBell";
 import "./base.css";
 
 const KanbanView = lazy(() => import("./KanbanView"));
@@ -355,6 +356,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         )}
         <LiveStatus client={client} />
         <HistoryButtons client={client} />
+        <NotificationBell />
         {client.canEditSchema && (
           <Link to="/base/$baseId/automations" params={{ baseId: client.baseId }} className={"btn btn-sm auto-link" + (automations ? " active" : "")}>
             <Icon name="bolt" size={14} /> Automations

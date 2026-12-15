@@ -20,8 +20,8 @@ Use the [operator runbook](recovery.md) for the version 2 `backup`, `verify`, `r
 
 `src/worker/recovery/control-plane.ts` has two internal functions for small offline fixtures. No HTTP route or production command exposes them. **This is not a complete backup.** D1 holds the base directory, not records, links, automation jobs or attachment bytes. Do not promote a D1-only restore.
 
-1. Use an isolated source at migration 0011. Stop all writers before capture. Supply `exportControlPlane` with the D1 binding, a key ID, a separate AES-256-GCM `archiveKey` and the deployment's `SECRET_KEY` as `secretKey`. Store the key ID with the encrypted bytes. Keep both keys outside the archive and test access to them separately.
-2. Apply migrations 0001 through 0011 to a fresh target without starting the application. Runtime setup writes `instance_settings`, which makes the target ineligible. Keep traffic, alarms, cron, email and outbound jobs off.
+1. Use an isolated source at migration 0012. Stop all writers before capture. Supply `exportControlPlane` with the D1 binding, a key ID, a separate AES-256-GCM `archiveKey` and the deployment's `SECRET_KEY` as `secretKey`. Store the key ID with the encrypted bytes. Keep both keys outside the archive and test access to them separately.
+2. Apply migrations 0001 through 0012 to a fresh target without starting the application. Runtime setup writes `instance_settings`, which makes the target ineligible. Keep traffic, alarms, cron, email and outbound jobs off.
 3. Call `restoreControlPlane` with the target binding, encrypted bytes and the same keys. Record the returned capture time, counts and SHA-256 checksum. The restore checks the archive and decrypts stored credentials before writing. It then compares a fresh D1 read with the archive. Discard the target on any error, including a readback error after commit.
 4. Compare membership roles, suspensions, restricted readers, enterprise groups and audit events. Sessions, temporary grants, sign-in codes, reset links, personal tokens, invitations and public shares are omitted. Service accounts return revoked. Plan to reissue credentials and links after a complete recovery.
 
@@ -29,7 +29,7 @@ Format 1 uses one D1 batch per snapshot and one write batch. It loads all rows i
 
 ## Base recovery drill
 
-`src/worker/recovery/base.ts` captures one SQLite-backed Durable Object at storage version 2. The internal functions require a `BaseStore` with the AI and automation tables initialized, as in `BaseDO`. They do not expose a network endpoint. Format 1 is for small fixtures with at most 4 MiB of plaintext per base. A D1 snapshot and a base archive taken separately do not establish a consistent recovery point.
+`src/worker/recovery/base.ts` captures one SQLite-backed Durable Object at storage version 3, including record comments and activity. The internal functions require a `BaseStore` with the AI and automation tables initialized, as in `BaseDO`. They do not expose a network endpoint. Format 1 is for small fixtures with at most 4 MiB of plaintext per base. A D1 snapshot and a base archive taken separately do not establish a consistent recovery point.
 
 1. Stop all writes, drain in-flight requests and finish Airtable imports. An import checkpoint contains credentials, so capture refuses active imports. Unknown tables, including leftover import staging tables, also block capture. Investigate them on a copy.
 2. Record a common timestamp and call `exportBase(store, baseId, keys, capturedAt)` inside the source object. Keep the encrypted bytes with the matching D1 and attachment archives. Capture checks both directions of record links against the pair tables. It retains revision history, deletion history, dashboards, AI queues, automation state and computation checkpoints. It strips bulk job sessions and marks queued bulk edits as denied in the archive. The source jobs remain unchanged.

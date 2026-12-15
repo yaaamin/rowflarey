@@ -15,6 +15,7 @@ const PATHS: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
   chart: "M4 20V11M10 20V5M16 20v-8M21 20H3",
   x: "M6 6l12 12M18 6L6 18",
+  bell: "M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8M10 21h4",
   chevron: "M6 9l6 6 6-6",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5",
   filter: "M3 5h18l-7 8v6l-4 2v-8z",

@@ -14,6 +14,7 @@ import { toastError } from "../toast";
 import { fmtUsage, limitOf, setLimitContext, upgradeTarget } from "../limits";
 import "./pages.css";
 import styles from "./Home.module.css";
+import { NotificationBell } from "../NotificationBell";
 
 const WS_KEY = "rowflare:workspace";
 
@@ -108,6 +109,7 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
             <Menu.Item onClick={() => setCreating(true)}><Icon name="plus" />New workspace</Menu.Item>
           </Popup>
         </Menu.Root>}
+        <NotificationBell className={styles.bell} />
         <Menu.Root>
           <Menu.Trigger className={styles.account} aria-label="Account menu"><Avatar name={user.name} size={32} title={user.email || user.name} /></Menu.Trigger>
           <Popup>

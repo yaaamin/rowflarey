@@ -10,6 +10,8 @@ import { toast, toastError } from "../toast";
 import { runButtonField } from "../auto/button";
 import { AI_STATE_TEXT } from "../ai/aiCell";
 import { matchProblem } from "../../shared/matches";
+import RecordPanel from "./RecordPanel";
+import { currentUnread, markRead } from "../notifications";
 
 export default function RecordModal({ client, view, rowId, onClose, onNavigate, onOpenRecord }: { client: BaseClient; view: View; rowId: number; onClose: () => void; onNavigate: (id: number) => void; onOpenRecord?: (tableId: string, id: number) => void }) {
   const tableId = view.tableId;
@@ -43,6 +45,10 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
   useEffect(() => {
     if (!cached) client.ensureRows(tableId, [rowId]);
   }, [cached, client, tableId, rowId]);
+  // Opening a record reads its notifications.
+  useEffect(() => {
+    if (currentUnread() > 0) void markRead({ baseId: client.baseId, tableId, rowId }).catch(() => undefined);
+  }, [client, tableId, rowId]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -63,7 +69,7 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
     <Modal
       animateEntrance
       animateExit
-      width={720}
+      width={1080}
       onClose={onClose}
       title={
         <div className="row record-head">
@@ -96,6 +102,8 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
         )
       }
     >
+      <div className="record-layout">
+      <div className="record-main">
       {!row ? (
         <div className="center-page"><Spinner /></div>
       ) : (
@@ -143,6 +151,11 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
           ))}
         </div>
       )}
+      </div>
+      <aside className="record-side">
+        <RecordPanel client={client} tableId={tableId} rowId={rowId} revision={row?.revision} />
+      </aside>
+      </div>
     </Modal>
   );
 }

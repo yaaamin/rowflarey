@@ -4,7 +4,7 @@ import { decryptSecret } from "../secrets";
 import { seal, sha256, unseal, type RecoveryKeys } from "./crypto";
 export type { RecoveryKeys } from "./crypto";
 
-// Format 1, migrations 0001 through 0011. Keep parents before children. Never
+// Format 1, migrations 0001 through 0012. Keep parents before children. Never
 // take SQL, table names or column names from the archive.
 export const columns = {
   instance_settings: "id,setup_completed_at,signup_policy",
@@ -31,16 +31,17 @@ export const columns = {
   enterprise_policies: "base_id,revision,policy",
   enterprise_members: "base_id,workspace_id,user_id,group_id",
   enterprise_events: "id,actor_id,action,base_id,occurred_at",
+  notification_settings: "user_id,email_mentions,updated_at",
 };
 export const tables = Object.keys(columns) as (keyof typeof columns)[];
 export const excluded = ["sessions", "strong_sessions", "workspace_grants", "api_tokens", "strong_tokens", "token_policies",
-  "email_tokens", "email_codes", "invites", "shares"];
+  "email_tokens", "email_codes", "invites", "shares", "notifications"];
 const limit = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
 const format = "rowflare:d1:1";
 const cell = z.union([z.string(), z.int(), z.null()]);
 const archive = z.strictObject({
-  version: z.literal(1), schema: z.literal(11), capturedAt: z.int().positive(),
+  version: z.literal(1), schema: z.literal(12), capturedAt: z.int().positive(),
   keyId: z.string().min(1).max(128), checksum: z.string().length(64),
   sections: z.array(z.strictObject({ name: z.string(), count: z.int().nonnegative(), rows: z.array(z.array(cell)) })).length(tables.length),
 });
@@ -108,7 +109,7 @@ export async function checkRows(name: keyof typeof columns, rows: Sections[numbe
 export async function exportControlPlane(db: D1Database, keys: RecoveryKeys) {
   const capturedAt = Date.now();
   const sections = await snapshot(db, capturedAt);
-  const data = archive.parse({ version: 1, schema: 11, capturedAt, keyId: keys.keyId, checksum: await checksum(sections), sections });
+  const data = archive.parse({ version: 1, schema: 12, capturedAt, keyId: keys.keyId, checksum: await checksum(sections), sections });
   await checkSections(data.sections, keys.secretKey);
   const bytes = encoder.encode(JSON.stringify(data));
   if (bytes.length > limit) throw new Error("D1 archive exceeds 4 MiB");

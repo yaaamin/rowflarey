@@ -8,6 +8,8 @@ import type { Env } from "./env";
 import { attachments } from "./attachments";
 import { readImages } from "./ai/images";
 import { RecordConflict } from "./base/history";
+import { CommentError, RecordComments, type CommentChange, type CommentOp } from "./base/comments";
+import type { ActivityEntry } from "./base/activity";
 import { BaseStore, UserError, type Actor, type FieldInput, type MutationResult, type QueryInput, type QueryResult, type RowInput } from "./base/store";
 import type { Cells, ClientMessage, Field, FieldOptions, FieldType, Member, Presence, Row, Schema, ServerMessage, SharedViewPage, ViewConfig, ViewType } from "../shared/types";
 import type { BulkRequest } from "./base/jobs";
@@ -35,11 +37,13 @@ import { createNet } from "./auto/net";
 import { LIMITS, RECORD_SOURCES, type Automation, type AutomationOp, type AutomationRun, type RunStatus } from "../shared/automations";
 import type { AggregateInput, AggregateResult, GroupKey } from "./base/aggregate";
 
-export type RowOp =
+/** `reason: "undo"` only labels the write in record activity. */
+export type RowOp = (
   | { op: "create"; tableId: string; rows: RowInput[]; afterId?: number; beforeId?: number; typecast?: boolean; source?: "import" }
   | { op: "update"; tableId: string; updates: { id: number; cells: Cells; revision?: number }[]; typecast?: boolean }
   | { op: "delete"; tableId: string; ids: number[]; revisions?: Record<number, number> }
-  | { op: "move"; tableId: string; id: number; revision?: number; afterId: number | null; beforeId: number | null };
+  | { op: "move"; tableId: string; id: number; revision?: number; afterId: number | null; beforeId: number | null }
+) & { reason?: "undo" };
 
 const isObj = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
 const isId = (v: unknown) => Number.isInteger(v);
@@ -48,6 +52,7 @@ const optId = (v: unknown) => v === undefined || v === null || isId(v);
 /** Requests come from the API as JSON; a wrong shape is a 400, not a crash. */
 function checkRowOp(op: RowOp, guarded: boolean) {
   if (!isObj(op) || typeof op.tableId !== "string") throw new UserError("Invalid request: tableId is required");
+  if (op.reason !== undefined && op.reason !== "undo") throw new UserError("Invalid request: reason must be undo");
   switch (op.op) {
     case "create":
       if (!Array.isArray(op.rows) || op.rows.some(r => !isObj(r) || (r.cells !== undefined && !isObj(r.cells)))) throw new UserError("Invalid request: rows must be a list of { cells }");
@@ -415,18 +420,7 @@ export class BaseDO extends DurableObject<Env> {
       checkRowOp(op, clientId !== undefined);
       // Imports suppress triggers and require schema access.
       if (actor.schemaWrite === false && op.op === "create" && op.source === "import") throw new UserError("Only creators can import records");
-      switch (op.op) {
-        case "create":
-          if (op.rows.length > 5000) throw new UserError("At most 5,000 records per request");
-          return this.store.createRows(actor, op.tableId, op.rows, { afterId: op.afterId, beforeId: op.beforeId, typecast: op.typecast, noTriggers: op.source === "import" });
-        case "update":
-          if (op.updates.length > 5000) throw new UserError("At most 5,000 records per request");
-          return this.store.updateRows(actor, op.tableId, op.updates, { typecast: op.typecast });
-        case "delete":
-          return this.store.deleteRows(actor, op.tableId, op.ids, op.revisions);
-        case "move":
-          return this.store.moveRow(actor, op.tableId, op.id, op.afterId, op.beforeId, op.revision);
-      }
+      return this.store.withActivitySource(op.reason, () => this.applyRowOp(actor, op));
     });
     if (res.ok) {
       this.broadcastResult(res.value, actor, clientId);
@@ -434,6 +428,76 @@ export class BaseDO extends DurableObject<Env> {
       await this.kickJobs();
     }
     return res;
+  }
+
+  private applyRowOp(actor: Actor, op: RowOp): MutationResult {
+    switch (op.op) {
+      case "create":
+        if (op.rows.length > 5000) throw new UserError("At most 5,000 records per request");
+        return this.store.createRows(actor, op.tableId, op.rows, { afterId: op.afterId, beforeId: op.beforeId, typecast: op.typecast, noTriggers: op.source === "import" });
+      case "update":
+        if (op.updates.length > 5000) throw new UserError("At most 5,000 records per request");
+        return this.store.updateRows(actor, op.tableId, op.updates, { typecast: op.typecast });
+      case "delete":
+        return this.store.deleteRows(actor, op.tableId, op.ids, op.revisions);
+      case "move":
+        return this.store.moveRow(actor, op.tableId, op.id, op.afterId, op.beforeId, op.revision);
+    }
+  }
+
+  // ---------- comments and activity ----------
+
+  private recordComments?: RecordComments;
+  private get commentStore() {
+    return (this.recordComments ??= new RecordComments(this.store.sql, (tableId, rowId) => !!this.store.maybeTable(tableId) && !!this.store.getRow(tableId, rowId)));
+  }
+
+  private commentSafe<T>(fn: () => T): Result<T> {
+    try {
+      return this.safe(fn);
+    } catch (e) {
+      if (e instanceof CommentError) return { ok: false, error: e.message, status: e.status };
+      throw e;
+    }
+  }
+
+  comments(tableId: string, rowId: number, before?: number): Result<ReturnType<RecordComments["list"]>> {
+    return this.commentSafe(() => {
+      if (!this.store.maybeTable(tableId)) throw new CommentError("Table not found", 404);
+      return this.commentStore.list(tableId, rowId, before);
+    });
+  }
+
+  /** `allowed` holds the user IDs the Worker found may open this base; mentions of anyone else are not recorded. */
+  commentOp(actor: Actor, op: CommentOp, allowed: string[], moderator: boolean): Result<CommentChange> {
+    const res = this.commentSafe(() => {
+      const change = this.commentStore.apply(actor, op, new Set(allowed), moderator);
+      return { ...change, recordTitle: this.store.recordTitle(change.comment.tableId, change.comment.rowId) || "Unnamed record" };
+    });
+    if (res.ok) this.broadcast({ type: "comments", tableId: res.value.comment.tableId, rowId: res.value.comment.rowId });
+    return res;
+  }
+
+  /** Tells these people's open sockets on this base to refresh their notifications. */
+  notifyUsers(userIds: string[]) {
+    const data = JSON.stringify({ type: "notification" } satisfies ServerMessage);
+    for (const id of new Set(userIds)) {
+      for (const ws of this.ctx.getWebSockets(id)) {
+        if (!activeSocket(ws)) continue;
+        try {
+          ws.send(data);
+        } catch {
+          // Closing; the client polls as well.
+        }
+      }
+    }
+  }
+
+  activity(tableId: string, rowId: number, before?: number): Result<{ entries: ActivityEntry[]; next: number | null }> {
+    return this.commentSafe(() => {
+      if (!this.store.maybeTable(tableId)) throw new CommentError("Table not found", 404);
+      return this.store.activity.list(tableId, rowId, before);
+    });
   }
 
   /** Whether `count` more records fit, so the app can refuse an import or paste before writing any of it. */

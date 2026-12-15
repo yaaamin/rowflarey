@@ -174,3 +174,40 @@ code { font-family: var(--mono); font-size: 12.5px; background: var(--chip); pad
 .share-panel { display: flex; flex-direction: column; gap: 10px; padding: 4px; }
 .share-panel-title { font-weight: 600; }
 .share-panel .muted.small { line-height: 1.45; }
+
+/* Record dialog: fields beside a comments and activity panel; stacked on narrow screens. */
+.record-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 20px; align-items: start; }
+.record-side { position: sticky; top: 0; max-height: calc(88vh - 140px); overflow: auto; border-left: 1px solid var(--line); padding-left: 16px; }
+@media (max-width: 768px) {
+  .record-layout { grid-template-columns: minmax(0, 1fr); }
+  .record-side { position: static; max-height: none; overflow: visible; border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+}
+.record-panel { display: flex; flex-direction: column; gap: 10px; }
+.record-tabs { display: inline-flex; align-self: flex-start; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
+.record-tabs button { border: 0; background: var(--panel); padding: 4px 12px; cursor: pointer; font-size: 13px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+.record-tabs button.active { background: var(--accent-bg); color: var(--accent-ink); }
+.record-tab-count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--chip); color: var(--ink); }
+.comments { display: flex; flex-direction: column; gap: 12px; }
+.comment-thread { display: flex; flex-direction: column; gap: 8px; }
+.comment { display: flex; gap: 8px; align-items: flex-start; }
+.comment.reply { margin-left: 32px; }
+.comment-main { min-width: 0; flex: 1; }
+.comment-meta { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; margin-top: 2px; }
+.comment-body a { color: var(--accent-ink); }
+.mention { background: var(--accent-bg); color: var(--accent-ink); border-radius: 4px; padding: 0 3px; font-weight: 550; }
+.comment-actions { display: flex; gap: 10px; margin-top: 2px; }
+.comment-deleted { font-style: italic; margin: 2px 0 0; }
+.comment-reply-box { margin-left: 32px; }
+.comment-composer { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.comment-composer textarea { width: 100%; resize: vertical; min-height: 56px; font: inherit; }
+.comment-composer-foot { gap: 6px; align-items: center; }
+.mention-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); max-height: 220px; overflow: auto; }
+.mention-list li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.mention-list li.active { background: var(--panel-2); }
+.activity-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.activity-changes { margin: 4px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.activity-field { font-weight: 600; }
+.activity-old { color: var(--ink-2); }
+.activity-new { text-decoration: none; background: var(--accent-bg); border-radius: 3px; padding: 0 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

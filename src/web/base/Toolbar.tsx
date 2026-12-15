@@ -33,14 +33,14 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
   return (
     <>
     <div className="toolbar">
-      <strong className="toolbar-view" title={view.name}>{view.name}</strong>
+      <strong className="toolbar-view" title={view.name}><span className={`view-icon view-icon-${view.type}`}><Icon name={view.type} size={15} /></span><span>{view.name}</span></strong>
       {showGridTools && (
         <>
           {onAddRecord && client.writable && <Button small variant="primary" icon="plus" onClick={onAddRecord}>Record</Button>}
-          {view.type === "grid" && <Button small variant="ghost" icon="eye" className={hidden ? "active" : ""} onClick={toggle("hide")}>{hidden ? `${hidden} hidden` : "Hide fields"}</Button>}
-          <Button small variant="ghost" icon="filter" className={filters ? "active" : ""} onClick={toggle("filter")}>{filters ? `${filters} filter${filters > 1 ? "s" : ""}` : "Filter"}</Button>
-          <Button small variant="ghost" icon="sort" className={sorts ? "active" : ""} onClick={toggle("sort")}>{sorts ? `Sorted by ${sorts}` : "Sort"}</Button>
-          {view.type === "grid" && <Button small variant="ghost" icon="table" className={view.config.groups?.length ? "active" : ""} onClick={toggle("group")}>{view.config.groups?.length ? `Grouped by ${view.config.groups.length}` : "Group"}</Button>}
+          {view.type === "grid" && <Button small variant="ghost" icon="eye" className={hidden ? "active state-hidden" : ""} onClick={toggle("hide")}>{hidden ? `${hidden} hidden` : "Hide fields"}</Button>}
+          <Button small variant="ghost" icon="filter" className={filters ? "active state-filter" : ""} onClick={toggle("filter")}>{filters ? `${filters} filter${filters > 1 ? "s" : ""}` : "Filter"}</Button>
+          <Button small variant="ghost" icon="sort" className={sorts ? "active state-sort" : ""} onClick={toggle("sort")}>{sorts ? `Sorted by ${sorts}` : "Sort"}</Button>
+          {view.type === "grid" && <Button small variant="ghost" icon="table" className={view.config.groups?.length ? "active state-group" : ""} onClick={toggle("group")}>{view.config.groups?.length ? `Grouped by ${view.config.groups.length}` : "Group"}</Button>}
           {view.type === "grid" && <Button small variant="ghost" icon="rowHeight" onClick={toggle("height")} aria-label="Row height on this device" title="Row height on this device" />}
           <div className="grow" />
           {st?.pageStart !== undefined && (st.nextCursor || st.pageStart > 0) ? (

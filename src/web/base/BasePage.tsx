@@ -326,9 +326,10 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
   const staleNames = schema.fields.filter(f => stale.has(f.id)).map(f => f.name);
 
   return (
-    <div className="base-page">
-      <header className="base-header" style={{ ["--base-color" as string]: client.info.base.color }}>
+    <div className="base-page" style={{ ["--base-color" as string]: client.info.base.color }}>
+      <header className="base-header">
         <Link to="/" search={{ ws: client.info.base.workspace_id }} className="icon-btn home-btn" aria-label="Workspace bases"><Logo size={20} /></Link>
+        <span className="base-tile" aria-hidden="true"><Icon name="table" size={15} /></span>
         <input
           className="base-name"
           value={baseName}
@@ -344,6 +345,16 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         />
         {!client.writable && <span className="badge">Read only</span>}
         <div className="grow" />
+        {client.canEditSchema && (
+          <nav className="base-sections" aria-label="Base sections">
+            <Link to="/base/$baseId" params={{ baseId: client.baseId }} activeOptions={{ exact: true }} className={"base-section" + (!automations ? " active" : "")} aria-current={!automations ? "page" : undefined}>Data</Link>
+            <Link to="/base/$baseId/automations" params={{ baseId: client.baseId }} className={"base-section auto-link" + (automations ? " active" : "")} aria-current={automations ? "page" : undefined}>
+              Automations
+              {autoAlert && <span className="alert-dot" title="An automation was switched off after repeated failures" />}
+            </Link>
+          </nav>
+        )}
+        <div className="grow" />
         {jobs.length > 0 && (
           <span className="job-pill" role="status" title={[...jobs.map(j => j.label), ...staleNames].join(", ")}>
             {!jobs[0].error && <Spinner size={12} />}
@@ -357,13 +368,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         <LiveStatus client={client} />
         <HistoryButtons client={client} />
         <NotificationBell />
-        {client.canEditSchema && (
-          <Link to="/base/$baseId/automations" params={{ baseId: client.baseId }} className={"btn btn-sm auto-link" + (automations ? " active" : "")}>
-            <Icon name="bolt" size={14} /> Automations
-            {autoAlert && <span className="alert-dot" title="An automation was switched off after repeated failures" />}
-          </Link>
-        )}
-        <Link to="/settings/$tab" params={{ tab: "members" }} search={{ ws: client.info.base.workspace_id }} className="btn btn-sm">Share</Link>
+        <Link to="/settings/$tab" params={{ tab: "members" }} search={{ ws: client.info.base.workspace_id }} className="btn btn-sm btn-share">Share</Link>
       </header>
 
       <nav className="table-tabs" aria-label="Tables">
@@ -387,6 +392,8 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         {client.canEditSchema && (
           <button
             className="table-add"
+            aria-label="Add or import"
+            title="Add or import"
             onClick={e =>
               setMenu({
                 anchor: e.currentTarget,
@@ -399,7 +406,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
               })
             }
           >
-            <Icon name="plus" size={14} /> Add or import
+            <Icon name="plus" size={15} />
           </button>
         )}
       </nav>
@@ -431,7 +438,14 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
                 if (viewQuery) { setViewQuery(""); viewSearch.current?.focus(); }
                 else { setSidebar(false); sidebarToggleRef.current?.focus(); }
               } }} aria-hidden={!sidebar} {...(!sidebar ? { inert: "" } : {})}>
-              <div className="sidebar-title">Views</div>
+              {client.canEditSchema && (
+                <button className="view-create view-create-main" onClick={e => setMenu({
+                  anchor: e.currentTarget,
+                  items: (["grid", "kanban", "calendar", "timeline", "gallery", "form"] as ViewType[]).map(t => ({ label: VIEW_LABELS[t], icon: VIEW_ICONS[t], onClick: () => addView(t) })),
+                })}>
+                  <Icon name="plus" size={15} /> Create new…
+                </button>
+              )}
               <input ref={viewSearch} className="input view-search" type="search" aria-label="Find a view" placeholder="Find a view" value={viewQuery} onChange={e => setViewQuery(e.target.value)} />
               {!orderedViews.length && viewQuery && <div className="view-search-empty">
                 <span role="status">No matching views</span>
@@ -440,21 +454,11 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
               {orderedViews.map(v => (
                 <div key={v.id} className={"view-item" + (v.id === view?.id ? " active" : "")}>
                   <button className="view-link" aria-current={view?.id === v.id ? "page" : undefined} onClick={() => { setViewQuery(""); go(v.tableId, v.id); if (window.innerWidth <= 900) setSidebar(false); }}>
-                    <Icon name={VIEW_ICONS[v.type]} size={15} /> <span>{v.name}</span>{starred.has(v.id) && <span role="img" aria-label="Favorite">★</span>}
+                    <span className={`view-icon view-icon-${v.type}`}><Icon name={VIEW_ICONS[v.type]} size={15} /></span> <span>{v.name}</span>{starred.has(v.id) && <span role="img" aria-label="Favorite">★</span>}
                   </button>
                   <button className="icon-btn view-menu" onClick={e => viewMenu(e.currentTarget, v)} aria-label={`Options for ${v.name}`}><Icon name="dots" size={14} /></button>
                 </div>
               ))}
-              {client.canEditSchema && (
-                <>
-                  <div className="sidebar-title">Create</div>
-                  {(["grid", "kanban", "calendar", "timeline", "gallery", "form"] as ViewType[]).map(t => (
-                    <button key={t} className="view-create" onClick={() => addView(t)}>
-                      <Icon name={VIEW_ICONS[t]} size={15} /> {VIEW_LABELS[t]} <Icon name="plus" size={13} className="push" />
-                    </button>
-                  ))}
-                </>
-              )}
             </aside>
             </>
           )}

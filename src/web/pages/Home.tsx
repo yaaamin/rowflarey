@@ -119,6 +119,21 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
           </Popup>
         </Menu.Root>
       </header>
+      <div className={styles.shell}>
+      {me.workspaces.length > 0 && <nav className={styles.side} aria-label="Workspaces">
+        <div className={styles.sideTitle}>Workspaces</div>
+        <ul>
+          {me.workspaces.map(w => <li key={w.id}>
+            <Link to="/" search={{ ws: w.id }} className={styles.sideLink} aria-current={w.id === ws?.id ? "page" : undefined}>
+              <span className={styles.sideTile} aria-hidden="true">{initials(w.name)}</span><span className={styles.sideName}>{w.name}</span>
+            </Link>
+          </li>)}
+        </ul>
+        <div className={styles.sideFoot}>
+          <Link to="/settings/$tab" params={{ tab: "account" }} className={styles.sideLink}><Icon name="settings" />Account settings</Link>
+          <Button icon="plus" className={styles.sideCreate} onClick={() => setCreating(true)}>New workspace</Button>
+        </div>
+      </nav>}
       <main className={styles.main}>
         {config?.accountMail && user.emailVerified === false && <VerifyBanner email={user.email} />}
         {configFailed && <div className="banner" role="alert">Could not load workspace options. <Button onClick={retry}>Retry</Button></div>}
@@ -135,6 +150,7 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
           </section>
         )}
       </main>
+      </div>
       {creating && (
         <NameModal
           title="New workspace"
@@ -186,6 +202,7 @@ function Directory({ accountId, ws, config, retry }: { accountId: string; ws: Wo
   const [bases, setBases] = useState<BaseRow[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [query, setQuery] = useState("");
+  const [layout, setLayout] = usePreference(`${accountId}:homeLayout`, "grid");
   const [modal, setModal] = useState<null | { newBase: string } | { rename: BaseRow } | { reader: BaseRow } | { policy: BaseRow } | { access: BaseRow }>(null);
   useEffect(() => {
     let live = true;
@@ -210,7 +227,7 @@ function Directory({ accountId, ws, config, retry }: { accountId: string; ws: Wo
   const otherBases = matches.filter(base => !starred.has(base.id));
   const renderList = (rows: BaseRow[], title: string) => rows.length > 0 && <>
     {favoritesList.length > 0 && <h3 className={styles.sectionTitle}>{title}</h3>}
-    <ul className={styles.list} aria-label={title}>
+    <ul className={styles.list} data-layout={layout === "list" ? "list" : "grid"} aria-label={title}>
       {rows.map(base => <BaseCard key={base.id} base={base} starred={starred.has(base.id)} onStar={() => toggleStar(base.id)}
         onRead={() => setModal({ reader: base })} onPolicy={() => setModal({ policy: base })} canEdit={canEdit} isOwner={ws.role === "owner"}
         onAccess={() => setModal({ access: base })} onRename={() => setModal({ rename: base })} onDelete={() => removeBase(base)} />)}
@@ -227,6 +244,10 @@ function Directory({ accountId, ws, config, retry }: { accountId: string; ws: Wo
         {!!bases?.length && <label className={styles.search}>
           <Icon name="search" /><input type="search" aria-label="Search bases" placeholder="Search bases" value={query} onChange={e => setQuery(e.target.value)} />
         </label>}
+        {!!bases?.length && <div className={styles.layoutToggle} role="group" aria-label="Layout">
+          <button type="button" aria-pressed={layout === "list"} aria-label="List" title="List" onClick={() => setLayout("list")}><Icon name="menu" /></button>
+          <button type="button" aria-pressed={layout !== "list"} aria-label="Grid" title="Grid" onClick={() => setLayout("grid")}><Icon name="gallery" /></button>
+        </div>}
         {canEdit && bases && config && <Button variant="primary" icon="plus" onClick={() => setModal({ newBase: "blank" })}>New base</Button>}
       </div>
       {!bases ? <div className={styles.empty} role="status"><Spinner size={22} />Loading bases</div>

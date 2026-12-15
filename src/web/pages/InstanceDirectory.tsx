@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { Member, Role } from "../../shared/types";
 import { get, post, type Me } from "../api";
 import { Button, Modal, Spinner } from "../ui";
+import { Combobox } from "../Combobox";
 import { toast, toastError } from "../toast";
 import { ErrorLine, Submit, useAction } from "./formParts";
 import styles from "./InstanceDirectory.module.css";
@@ -123,9 +124,17 @@ function ChangeDialog({ change, email, passwords, oidc, close, saved }: {
   const account = "account" in change ? change.account : null;
   const title = ws ? ws.temporary_role ? "End temporary access" : "Assign workspace access"
     : account?.suspended_at === null ? "Suspend account" : "Restore account";
+  const granting = !!ws && !ws.temporary_role;
+  const roles = [
+    ...(!ws?.role ? [{ value: "viewer", label: "Viewer" }] : []),
+    ...(!ws?.role || ws.role === "viewer" ? [{ value: "editor", label: "Editor" }] : []),
+    { value: "owner", label: "Owner" },
+  ];
+  const [role, setRole] = useState(roles[0].value);
+  const [duration, setDuration] = useState("hour");
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const values = { ...Object.fromEntries(new FormData(event.currentTarget)), ...(granting ? { role, duration } : {}) };
     void action.run(async () => {
       if (ws) await post(`${root}/directory/${ws.id}/${ws.temporary_role ? "end" : "grant"}`, values);
       if (account) await post(`${root}/users/${account.id}/suspension`, { ...values, suspended: account.suspended_at === null });
@@ -137,15 +146,11 @@ function ChangeDialog({ change, email, passwords, oidc, close, saved }: {
   return <Modal title={title} onClose={() => { if (!action.busy) close(); }} width={460}>
     <form className="stack" onSubmit={submit}>
       <strong>{ws?.name ?? account?.email}</strong>
-      {ws && !ws.temporary_role && <>
-        <label>Role<select name="role" className="input">
-          {!ws.role && <option value="viewer">Viewer</option>}
-          {(!ws.role || ws.role === "viewer") && <option value="editor">Editor</option>}
-          <option value="owner">Owner</option>
-        </select></label>
-        <label>Duration<select name="duration" className="input">
-          <option value="hour">One hour</option><option value="day">One day</option><option value="permanent">Permanent membership</option>
-        </select></label>
+      {granting && <>
+        <label>Role<Combobox className="input" aria-label="Role" value={role} onValueChange={setRole} options={roles} /></label>
+        <label>Duration<Combobox className="input" aria-label="Duration" value={duration} onValueChange={setDuration} options={[
+          { value: "hour", label: "One hour" }, { value: "day", label: "One day" }, { value: "permanent", label: "Permanent membership" },
+        ]} /></label>
         <small>Temporary access applies only to this session. Permanent membership also affects your API tokens.</small>
       </>}
       {account?.suspended_at === null && <p>Suspension ends all sessions and deletes API tokens. Transfer sole ownership before suspending an account.</p>}

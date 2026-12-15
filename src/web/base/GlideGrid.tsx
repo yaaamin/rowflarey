@@ -38,7 +38,8 @@ import { post } from "../api";
 import { useRowHeight } from "./Toolbar";
 import { usePalette } from "../preferences";
 
-const ROW_HEIGHTS = { short: 34, medium: 60, tall: 96 } as const;
+const ROW_HEIGHTS = { short: 32, medium: 60, tall: 96 } as const;
+const HEADER_HEIGHT = 32;
 
 function gridTheme() {
   const style = getComputedStyle(document.documentElement);
@@ -48,15 +49,16 @@ function gridTheme() {
     ...theme, accentColor: token("accent"), accentFg: "#fff", accentLight: token("selection"),
     textDark: token("ink"), textMedium: token("ink-2"), textLight: token("muted"),
     textHeader: token("ink"), textHeaderSelected: "#fff", linkColor: token("accent-ink"),
-    bgCell: token("panel"), bgCellMedium: token("bg"), bgHeader: token("panel-2"),
-    bgHeaderHasFocus: token("selection"), bgHeaderHovered: token("chip"),
+    bgCell: token("panel"), bgCellMedium: token("bg"), bgHeader: token("panel"),
+    bgHeaderHasFocus: token("selection"), bgHeaderHovered: token("panel-2"),
+    bgIconHeader: token("muted"), fgIconHeader: token("panel"),
     borderColor: token("line"), horizontalBorderColor: token("line"),
   };
   return { palette, aiColors };
 }
 
 const theme: Partial<Theme> = {
-  headerFontStyle: "600 12.5px",
+  headerFontStyle: "500 12.5px",
   baseFontStyle: "13px",
   fontFamily: '"Inter", sans-serif',
   cellHorizontalPadding: 10,
@@ -800,7 +802,7 @@ export default function GlideGrid({ client, view, search, handlers, layout, coll
   const expandBtn = hoverRow && wrapRect && idAt(hoverRow.row) !== undefined && (
     <button
       className="grid-expand"
-      style={{ left: hoverRow.rect.x - wrapRect.left + hoverRow.rect.width - 26, top: hoverRow.rect.y - wrapRect.top + Math.min(hoverRow.rect.height, 34) / 2 - 11 }}
+      style={{ left: hoverRow.rect.x - wrapRect.left + hoverRow.rect.width - 26, top: hoverRow.rect.y - wrapRect.top + Math.min(hoverRow.rect.height, ROW_HEIGHTS.short) / 2 - 11 }}
       onClick={() => handlers.onExpand(idAt(hoverRow.row)!)}
       title="Expand record (Shift+Space)"
       aria-label="Expand record"
@@ -843,7 +845,7 @@ export default function GlideGrid({ client, view, search, handlers, layout, coll
         rowMarkers={grouped ? { kind: "checkbox", width: 36 } : { kind: "both", width: Math.max(44, String(total).length * 9 + 24) }}
         theme={palette}
         rowHeight={rowHeight}
-        headerHeight={34}
+        headerHeight={HEADER_HEIGHT}
         freezeColumns={1}
         smoothScrollX
         smoothScrollY

@@ -22,13 +22,13 @@
 .auto-bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
 .auto-name { font-size: 16px; font-weight: 600; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; min-width: 160px; background: transparent; }
 .auto-name:hover:not(:disabled), .auto-name:focus { border-color: var(--line-2); outline: none; }
-.auto-tabs { display: inline-flex; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
+.auto-tabs { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden; }
 .auto-tabs button { border: 0; background: var(--panel); padding: 4px 12px; cursor: pointer; font-size: 13px; }
 .auto-tabs button.active { background: var(--accent-bg); color: var(--accent-ink); }
 .auto-banner { padding: 8px 16px; font-size: 13px; background: var(--accent-bg); border-bottom: 1px solid var(--line); }
 .auto-banner.error { background: var(--danger-bg); color: var(--danger); }
 .auto-banner.quiet { background: var(--panel-2); color: var(--muted); }
-.auto-warn { margin: 0 0 12px; padding: 8px 10px; border-radius: 7px; background: var(--accent-bg); font-size: 13px; }
+.auto-warn { margin: 0 0 12px; padding: 8px 10px; border-radius: var(--radius); background: var(--accent-bg); font-size: 13px; }
 .flow-wrap { flex: 1; min-height: 0; display: flex; }
 .flow { flex: 1; overflow: auto; padding: 20px 16px 40px; display: flex; flex-direction: column; align-items: center; }
 .flow-list { display: flex; flex-direction: column; align-items: center; width: 100%; }
@@ -73,7 +73,7 @@
 .auto-cond > .combobox-control { grid-column: 1; grid-row: 2; }
 .auto-cond > .tpl-input:not(:first-child) { grid-column: 2; grid-row: 2; }
 .auto-cond > .icon-btn:last-child { grid-column: 3; grid-row: 1; }
-.auto-code { margin: 0; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow: auto; }
+.auto-code { margin: 0; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow: auto; }
 .mono { font-family: var(--mono); font-size: 12px; }
 .tpl-input { position: relative; }
 .tpl-input .input { padding-right: 32px; }

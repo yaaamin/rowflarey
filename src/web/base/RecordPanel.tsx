@@ -182,7 +182,9 @@ function Comments({ client, tableId, rowId, onTotal }: { client: BaseClient; tab
           )}
         </div>
       ))}
-      <Composer client={client} submitLabel="Comment" placeholder="Add a comment. Type @ to mention someone." onSubmit={body => add(body, null)} />
+      <div className="comment-composer-main">
+        <Composer client={client} submitLabel="Comment" placeholder="Add a comment. Type @ to mention someone." onSubmit={body => add(body, null)} />
+      </div>
     </div>
   );
 }
@@ -306,7 +308,7 @@ function Composer({ client, initial = "", mention, submitLabel, placeholder, aut
     <div className="comment-composer">
       <textarea
         ref={area}
-        className="input"
+        className="input textarea"
         rows={2}
         value={text}
         maxLength={COMMENT_LIMIT}

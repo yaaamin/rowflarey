@@ -75,7 +75,9 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
         <div className="row record-head">
           <button className="icon-btn" disabled={idx <= 0} onClick={() => navigate(idx - 1)} aria-label="Previous record"><Icon name="chevron" className="flip" /></button>
           <button className="icon-btn" disabled={idx < 0 || idx >= count - 1} onClick={() => navigate(idx + 1)} aria-label="Next record"><Icon name="chevron" /></button>
-          <span className="record-title" aria-live="polite">{title}</span>
+          <span className="record-context muted small">{client.table(tableId)?.name}{idx >= 0 && count > 0 ? ` · ${(idx + 1).toLocaleString()} of ${count.toLocaleString()}` : ""}</span>
+          {/* The visible title is the heading below; this keeps the dialog's name and announces navigation. */}
+          <span className="record-title visually-hidden" aria-live="polite">{title}</span>
         </div>
       }
       footer={
@@ -104,6 +106,7 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
     >
       <div className="record-layout">
       <div className="record-main">
+      <h2 className="record-hero" aria-hidden="true">{title}</h2>
       {!row ? (
         <div className="center-page"><Spinner /></div>
       ) : (

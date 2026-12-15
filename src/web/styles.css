@@ -18,22 +18,35 @@
   --muted: #606c80;
   --line: #dfe3ea;
   --line-2: #c5ccd7;
-  --focus: #235fcd;
-  --selection: #e5edff;
+  --focus: #1d6fdc;
+  --selection: #e4eefc;
   --danger-bg: #fdf1f1;
   --danger-line: #efc4c4;
-  --accent-hover: #a8370f;
-  --accent: #c4421a;
-  --accent-ink: #a8370f;
-  --accent-bg: #fff0e8;
-  --accent-line: #f6c7b2;
+  /* Interaction color: buttons, focus, selection. The base color only frames a base. */
+  --accent-hover: #155bb8;
+  --accent: #1d6fdc;
+  --accent-ink: #155bb8;
+  --accent-bg: #e8f1fd;
+  --accent-line: #b5d0f5;
+  /* Previous accent, kept for brand marks until the palette is decided. */
+  --brand: #c4421a;
   --danger: #c22a2a;
   --ok: #22863a;
+  /* Applied view states: each kind has its own tint, and labels keep the counts. */
+  --state-hidden-bg: #e3edfd;
+  --state-hidden-ink: #1a4f9c;
+  --state-filter-bg: #dff5e6;
+  --state-filter-ink: #1b6b38;
+  --state-sort-bg: #fdebdc;
+  --state-sort-ink: #9a4410;
+  --state-group-bg: #efe5fb;
+  --state-group-ink: #5b2d97;
+  --chip-ink: #2b2723;
   --chip: #e9edf3;
   --link-chip: #e3ecfb;
   --user-chip: #efe6fb;
-  --shadow: 0 1px 2px rgba(29, 27, 25, 0.06), 0 8px 24px rgba(29, 27, 25, 0.1);
-  --radius: 8px;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.08);
+  --radius: 6px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --font: "Inter", sans-serif;
   --mono: var(--font);
@@ -56,9 +69,20 @@
   --danger-bg: #421f28;
   --danger-line: #854357;
   --ok: #7cdb96;
-  --accent-bg: #40261d;
-  --accent-line: #8b5038;
-  --accent-ink: #ffac89;
+  --accent: #2f74df;
+  --accent-hover: #3f82e8;
+  --accent-bg: #1c2f4f;
+  --accent-line: #35578f;
+  --accent-ink: #9cc2ff;
+  --state-hidden-bg: #1f3357;
+  --state-hidden-ink: #a9c8ff;
+  --state-filter-bg: #1b3a28;
+  --state-filter-ink: #8fdcaa;
+  --state-sort-bg: #43291a;
+  --state-sort-ink: #ffb98a;
+  --state-group-bg: #33244b;
+  --state-group-ink: #d2b6ff;
+  --chip-ink: #2b2723;
 }
 }
 
@@ -96,22 +120,22 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 
 /* buttons */
-.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--panel); cursor: pointer; white-space: nowrap; font-weight: 500; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--line-2); background: var(--panel); cursor: pointer; white-space: nowrap; font-weight: 500; }
 .btn:hover { background: var(--panel-2); border-color: var(--muted); }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .btn-sm { height: 28px; padding: 0 9px; font-size: 13px; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn-ghost { border-color: transparent; background: transparent; }
-.btn-ghost:hover { background: rgba(0, 0, 0, 0.05); border-color: transparent; }
+.btn-ghost:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); border-color: transparent; }
 .btn-danger { color: var(--danger); border-color: var(--danger-line); }
 .btn-danger:hover { background: var(--danger-bg); border-color: var(--danger); }
 .btn.active { background: var(--accent-bg); border-color: var(--accent-line); color: var(--accent-ink); }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; cursor: pointer; color: var(--ink-2); }
-.icon-btn:hover { background: rgba(0, 0, 0, 0.06); color: var(--ink); }
+.icon-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 
 /* inputs */
-.input { width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--panel); outline: none; }
+.input { width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--panel); outline: none; }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
 .textarea { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.45; }
 label.field-label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
@@ -121,7 +145,7 @@ label.field-label { display: block; font-size: 12px; font-weight: 600; color: va
 
 /* chips */
 .chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.chip { display: inline-flex; align-items: center; gap: 2px; max-width: 220px; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12.5px; color: #2b2723; }
+.chip { display: inline-flex; align-items: center; gap: 2px; max-width: 220px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12.5px; color: var(--chip-ink); }
 .chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-x { display: inline-flex; border: 0; background: transparent; padding: 1px; margin-right: -4px; border-radius: 50%; cursor: pointer; opacity: 0.6; }
 .chip-x:hover { opacity: 1; background: rgba(0, 0, 0, 0.08); }
@@ -147,16 +171,16 @@ label.field-label { display: block; font-size: 12px; font-weight: 600; color: va
 .ro-value { min-height: 34px; display: flex; align-items: center; flex-wrap: wrap; color: var(--ink-2); }
 
 /* popover, menu, modal */
-.popover { position: fixed; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 8px; overflow: auto; }
+.popover { position: fixed; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 6px; overflow: auto; }
 .menu { padding: 4px; min-width: 200px; }
-.menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; background: transparent; border-radius: 6px; text-align: left; cursor: pointer; }
+.menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; background: transparent; border-radius: 6px; text-align: left; cursor: pointer; }
 .menu-item:hover:not(:disabled) { background: var(--panel-2); }
 .menu-item:disabled { opacity: 0.45; cursor: default; }
 .menu-item.danger { color: var(--danger); }
 .danger-text { color: var(--danger); }
 .menu-sep { height: 1px; background: var(--line); margin: 4px 0; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 900; background: rgba(29, 27, 25, 0.35); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px 16px; overflow: auto; }
-.modal { max-width: 100%; background: var(--panel); border-radius: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; max-height: 88vh; }
+.modal { max-width: 100%; background: var(--panel); border-radius: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; max-height: 88vh; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
 .modal-title { font-size: 16px; font-weight: 650; min-width: 0; flex: 1; }
 .modal-body { padding: 16px; overflow: auto; }
@@ -195,7 +219,7 @@ label.field-label { display: block; font-size: 12px; font-weight: 600; color: va
 .empty-title { font-size: 16px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 .center-page { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
-.compact-picker-box { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 10px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--panel); cursor: pointer; text-align: left; }
+.compact-picker-box { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 10px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--panel); cursor: pointer; text-align: left; }
 .compact-picker-box:hover { border-color: var(--muted); }
 .compact-picker-box .push { margin-left: auto; color: var(--muted); }
 

@@ -8,6 +8,7 @@ export function safeNextPath(next: string | null | undefined): string {
 
 /** Errors a sign-in can come back with, as `?error=<code>` on the sign-in page. Only these texts are shown, never text from the address. */
 export const SIGN_IN_ERRORS: Record<string, string> = {
+  oidc: "Sign-in failed. Use your linked account with multifactor authentication and a verified email address.",
   cancelled: "Sign-in was cancelled.",
   expired: "Sign-in took too long or started in another browser. Please try again.",
   unverified: "That account has no verified email address. Use one that has, or sign in with an email code.",

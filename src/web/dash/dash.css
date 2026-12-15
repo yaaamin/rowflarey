@@ -5,9 +5,11 @@
 .dash-canvas { flex: 1; overflow: auto; padding: 4px 4px 24px; position: relative; }
 .dash-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 80px 16px; }
 .dash-stack { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
-.widget { height: 100%; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.widget { height: 100%; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 2px 3px #10182805; }
 .dash-canvas.editing .widget { border-style: dashed; cursor: move; }
-.widget-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0 12px; min-height: 32px; }
+.widget-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; min-height: 36px; }
+.widget:focus-within .widget-menu-btn { opacity: 1; }
+.dash-bar .btn { min-height: var(--control); }
 .widget-title { flex: 1; font-weight: 600; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .widget-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .widget-foot { padding: 0 12px 6px; }

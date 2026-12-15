@@ -6,7 +6,7 @@ import { COLORS, FIELD_TYPES } from "../../shared/types";
 import { AI_LIMITS, AI_OUTPUT_TYPES, AI_TEMPLATES, promptToStored, type AiConfig, type AiServiceInfo } from "../../shared/ai";
 import { displayCell } from "../../shared/cells";
 import { newChoiceId } from "../../shared/ids";
-import type { BaseClient } from "../base/client";
+import { type BaseClient, useChannel } from "../base/client";
 import { Button, FieldIcon, Popover, Spinner } from "../ui";
 import { Link } from "@tanstack/react-router";
 import { listBaseServices } from "./api";
@@ -55,6 +55,7 @@ export default function AiFieldOptions({ client, tableId, field, type, setType, 
     set(patch);
   };
 
+  useChannel(client.viewChannel(viewId ?? ""));
   const firstRow = viewId ? client.viewState(viewId)?.ids[0] : undefined;
   const runPreview = async () => {
     if (firstRow === undefined) return;

@@ -42,7 +42,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
 }
 
 export const get = <T = any>(path: string) => api<T>("GET", path);
-export const post = <T = any>(path: string, body?: unknown) => api<T>("POST", path, body ?? {});
+export const post = <T = any>(path: string, body?: unknown, signal?: AbortSignal) => api<T>("POST", path, body ?? {}, { signal });
 export const patch = <T = any>(path: string, body?: unknown) => api<T>("PATCH", path, body ?? {});
 export const del = <T = any>(path: string) => api<T>("DELETE", path);
 
@@ -63,6 +63,7 @@ export interface AppConfig {
   /** "code": people sign in with their email and a code sent to it; there are no passwords. */
   emailAuth: "password" | "code";
   /** Ways to sign in from the hosting, shown as buttons above the email form. */
+  oidc?: boolean;
   signInOptions: { id: string; label: string; url: string }[];
   templates: { slug: string; name: string; description: string }[];
 }

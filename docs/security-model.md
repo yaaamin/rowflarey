@@ -40,9 +40,30 @@ A workspace admin is not an instance administrator. On the workspace home page, 
 
 **Settings > Account** lists active sessions. Revoking a session ends its temporary grants. **Settings > API tokens** creates credentials for a workspace or one base within it. A token's data access cannot exceed the intersection of its access level and its owner's current permanent role. Tokens cannot administer membership, tokens, sessions or the instance. The three levels are `read`, `write` and `schema`. The schema level includes sharing and automations. New tokens expire after 1 to 365 days. The default is 90 days. Migration gives existing tokens a 90 day rotation period. Name-only API clients retain broad resource scope and the schema level for compatibility. Use explicit scopes for new integrations.
 
-## Planned permission extensions
+## REST service accounts
 
-Add commenter with comments. Plan flat groups, custom roles, then table, field and record restrictions. Never infer authorization from display settings. Test derived fields, totals, search, exports, WebSockets, MCP, public links and attachment reads against the same policy.
+Migration `0010_service_accounts.sql` adds workspace-owned service accounts. They have no user record, browser login or workspace membership. Only a permanent workspace owner with a current browser session can manage them. Temporary grants and personal tokens do not qualify. Send `x-rf: 1` on writes.
+
+Use `/api/workspaces/:ws/service-accounts` as the collection path:
+
+- `POST` creates an account. Example body: `{"name":"Orders sync","baseId":"BASE_ID","level":"read","days":30}`. The level defaults to `read`. Use `write` for record changes. The lifetime is 1 to 365 days and defaults to 90.
+- `GET` returns unrevoked accounts, including expired accounts, and the latest 100 credential events. Events contain actor and account IDs, action, base, level, expiry and time. They omit names, request bodies, secrets and hashes.
+- `POST /:id/rotate` accepts `{"days":30}` or `{}`. Rotation can renew an expired account. It cannot change the base or level. Creation and rotation return `id`, `token` and `expiresAt` once. Store the token in a secret manager. Rotation invalidates the previous token for new requests without a grace period.
+- `DELETE /:id` revokes the account and clears its hash. Rotation cannot restore it. Revocation remains available while the base is restricted.
+
+Send `Authorization: Bearer TOKEN` to `/api/v1/`. The account can access one unrestricted base, including all its tables and fields. Do not grant access if the integration needs a smaller read scope. The token cannot use browser routes, private file downloads or MCP. Restricting the base pauses access and rotation. Removing the restriction restores access for unexpired credentials. Removing the issuing owner does not revoke a workspace credential. Deleting the base removes its accounts. Credential events remain until workspace deletion. These events do not audit individual record operations.
+
+## Enterprise data policies
+
+Migration `0011_enterprise.sql` adds [optional OIDC with provider-managed MFA](self-hosting.md#openid-connect-with-mfa) and base policies. They can be used independently. OIDC login events store an actor ID and time, not provider claims. Without OIDC, local sign-in does not enforce MFA.
+
+A permanent workspace owner can open **Data policy** from a base's workspace menu. Saving even an empty policy restricts the full base to owners, including effective owner grants. Assign each non-owner to at most one flat group per base. A group selects a custom read-only role. Choose tables, plain fields and explicit record IDs, or opt in to all current and future records. An empty record selection grants no rows. **Base access** can narrow group access further.
+
+Limited readers use a browser session and `GET /api/bases/:base/reader`. Each page contains up to 50 rows, ordered by record ID, with approved table and field names, IDs and scalar values. Record IDs can reveal gaps. Reader grants do not include AI, formulas, links, files, derived fields, search, totals, exports, WebSocket replay, REST or MCP. Do not copy sensitive output into a readable plain field. Schema version changes pause the reader until an owner reviews and saves the policy. Open readers refresh every 45 seconds; revocation cannot retract downloaded data.
+
+`GET /api/bases/:base/policy` returns the policy, revision, approved schema version and latest 100 policy events. `PUT` requires the previous revision (`null` on creation), the reviewed schema `version` and `policy`. Removing a policy requires its revision and `policy: null`. Each change records actor, action, base, event ID and time in the same transaction. Policy history excludes cell values and group contents. Removal restores ordinary permissions and can reactivate shares, webhooks, service accounts, AI and automations.
+
+While a policy is active, public links, incoming webhooks, service accounts and AI fields pause. Approving an automation grants its exact version full base access, including configured outbound actions. The run identifies `auto:<id>` separately from `trigger.by`. Queued runs and unfinished steps recheck approval. Editing the automation requires renewed approval. Approval cannot recall an in-flight request. Review automation outputs before exposing destination fields. Bulk jobs and Airtable imports recheck caller authority between batches; restart imports queued before this migration.
 
 ## Identity and credentials
 

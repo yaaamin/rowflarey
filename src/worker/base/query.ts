@@ -260,17 +260,32 @@ export function sortExpr(f: Field): SqlPart {
   }
 }
 
-export function orderSql(sorts: SortSpec[] | undefined, fields: Map<string, Field>): SqlPart {
-  const parts: SqlPart[] = [];
+export interface OrderTerm { expr: string; desc?: boolean }
+
+export function orderTerms(sorts: SortSpec[] | undefined, fields: Map<string, Field>): OrderTerm[] {
+  const parts: OrderTerm[] = [];
   for (const s of sorts ?? []) {
     const f = fields.get(s.fieldId);
     if (!f) continue;
     const p = sortExpr(f);
     // Empty values last in both directions, like Airtable.
-    parts.push({ sql: `(${p.sql}) IS NULL, ${p.sql} ${s.dir === "desc" ? "DESC" : "ASC"}`, params: [...p.params, ...p.params] });
+    parts.push({ expr: `(${p.sql}) IS NULL` }, { expr: p.sql, desc: s.dir === "desc" });
   }
-  parts.push({ sql: "ord", params: [] });
-  return { sql: parts.map(p => p.sql).join(", "), params: parts.flatMap(p => p.params) };
+  return [...parts, { expr: "ord" }, { expr: "id" }];
+}
+
+// Read the anchor's values in SQLite. Long text, mixed SQLite types and NULLs never
+// round-trip through a client cursor. The preceding null rank orders empty values.
+export function seekSql(phys: string, terms: OrderTerm[]) {
+  if (terms.length === 2) return { prefix: "", after: `(ord,id) > (SELECT ord,id FROM ${phys} WHERE id=?)` };
+  const keys = terms.map(({ expr }, i) => `${expr} AS a${i}`).join(", ");
+  const prefix = `WITH anchor AS (SELECT ${keys} FROM ${phys} WHERE id=?) `;
+  const after = terms.reduceRight((tail, { expr, desc }, i) => {
+    const key = `(SELECT a${i} FROM anchor)`;
+    const later = `(${expr}) ${desc ? "<" : ">"} ${key}`;
+    return tail ? `(${later} OR ((${expr}) IS ${key} AND ${tail}))` : later;
+  }, "");
+  return { prefix, after };
 }
 
 /** The date part (YYYY-MM-DD, UTC) of a date-like field as SQL text. */

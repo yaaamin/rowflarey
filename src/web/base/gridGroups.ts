@@ -14,61 +14,71 @@ export interface HeaderRow {
   count: number;
 }
 
-export interface RecordRow {
-  kind: "record";
-  id: number;
-}
+export interface GroupRun { keys: GroupKey[]; count: number }
 
-export type DisplayRow = HeaderRow | RecordRow;
+type Span = { y: number; offset: number; path: string; header?: HeaderRow };
 
 export const pathOf = (keys: GroupKey[]): string => JSON.stringify(keys);
 
-function norm(keys: GroupKey[] | undefined, levels: number): GroupKey[] {
-  const out = (keys ?? []).slice(0, levels);
-  while (out.length < levels) out.push(null);
-  return out;
-}
-
-/** True when a group above `depth` levels (paths of length 1..depth) is collapsed. */
-function hidden(keys: GroupKey[], depth: number, collapsed: ReadonlySet<string>): boolean {
-  for (let l = 1; l <= depth; l++) if (collapsed.has(pathOf(keys.slice(0, l)))) return true;
-  return false;
-}
-
-export function buildRows(ids: number[], groupKeys: GroupKey[][], levels: number, collapsed: ReadonlySet<string>): DisplayRow[] {
-  const counts = new Map<string, number>();
-  for (let i = 0; i < ids.length; i++) {
-    const keys = norm(groupKeys[i], levels);
-    for (let l = 1; l <= levels; l++) {
-      const p = pathOf(keys.slice(0, l));
-      counts.set(p, (counts.get(p) ?? 0) + 1);
+/** One span per visible header or leaf run, never one entry per record. */
+export function gridLayout(total: number, outline: GroupRun[] | undefined, collapsed: ReadonlySet<string>) {
+  const spans: Span[] = [];
+  const paths = new Map<string, HeaderRow>();
+  let length = 0, offset = 0;
+  for (const { keys, count } of outline ?? [{ keys: [], count: total }]) {
+    let visible = true, path = "";
+    for (let level = 0; level < keys.length; level++) {
+      const prefix = keys.slice(0, level + 1);
+      path = pathOf(prefix);
+      let header = paths.get(path);
+      if (!header) {
+        header = { kind: "header", level, keys: prefix, path, count: 0 };
+        paths.set(path, header);
+        if (visible) spans.push({ y: length++, offset, path, header });
+      }
+      header.count += count;
+      if (collapsed.has(path)) visible = false;
     }
-  }
-  const out: DisplayRow[] = [];
-  let prev: GroupKey[] | null = null;
-  for (let i = 0; i < ids.length; i++) {
-    const keys = norm(groupKeys[i], levels);
-    let from = 0;
-    if (prev) while (from < levels && prev[from] === keys[from]) from++;
-    for (let l = from; l < levels; l++) {
-      if (hidden(keys, l, collapsed)) break;
-      const p = pathOf(keys.slice(0, l + 1));
-      out.push({ kind: "header", level: l, keys: keys.slice(0, l + 1), path: p, count: counts.get(p) ?? 0 });
+    if (visible && count) {
+      spans.push({ y: length, offset, path });
+      length += count;
     }
-    prev = keys;
-    if (!hidden(keys, levels, collapsed)) out.push({ kind: "record", id: ids[i]! });
+    offset += count;
   }
-  return out;
-}
-
-/** The collapsed paths that still name a group, so stored collapse state does not grow forever. */
-export function existingPaths(collapsed: ReadonlySet<string>, groupKeys: GroupKey[][], levels: number): Set<string> {
-  const live = new Set<string>();
-  for (const k of groupKeys) {
-    const keys = norm(k, levels);
-    for (let l = 1; l <= levels; l++) live.add(pathOf(keys.slice(0, l)));
+  function at(y: number) {
+    if (y < 0 || y >= length) return;
+    let lo = 0, hi = spans.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (spans[mid].y <= y) lo = mid;
+      else hi = mid;
+    }
+    return spans[lo];
   }
-  return new Set([...collapsed].filter(p => live.has(p)));
+  function position(y: number) {
+    const s = at(y);
+    if (s && !s.header) return s.offset + y - s.y;
+  }
+  function offsets(start: number, end: number, max = Infinity) {
+    const result: number[] = [];
+    for (let y = Math.max(0, start); y < Math.min(length, end) && result.length < max; y++) {
+      const index = position(y);
+      if (index !== undefined) result.push(index);
+    }
+    return result;
+  }
+  function displayIndex(index: number) {
+    let lo = 0, hi = spans.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (spans[mid].offset <= index) lo = mid + 1;
+      else hi = mid;
+    }
+    const span = spans[lo - 1];
+    if (!span || index >= total) return -1;
+    return span.header ? span.y : span.y + index - span.offset;
+  }
+  return { length, paths, at, position, offsets, displayIndex };
 }
 
 const NUMERIC_TYPES = new Set(["number", "autonumber"]);

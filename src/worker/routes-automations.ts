@@ -110,7 +110,7 @@ automationRoutes.post("/hooks/:baseId/:token", async c => {
   const raw = await readCapped(c.req.raw.body, LIMITS.webhookBytes);
   if (!raw) throw tooLarge();
   const payload = hookBody(c.req.header("Content-Type") ?? "", new TextDecoder().decode(raw));
-  const base = await c.env.DB.prepare("SELECT id FROM bases WHERE id = ? AND NOT EXISTS (SELECT 1 FROM restricted_bases WHERE base_id = bases.id)").bind(c.req.param("baseId")).first<{ id: string }>();
+  const base = await c.env.DB.prepare("SELECT id FROM bases WHERE id = ? AND NOT EXISTS (SELECT 1 FROM private_bases WHERE base_id = bases.id)").bind(c.req.param("baseId")).first<{ id: string }>();
   if (!base) throw new HttpError(404, "Webhook not found");
   const res = await stubFor(c.env, base.id).webhook(c.req.param("token"), payload);
   return c.json(res.body, res.status as 202);

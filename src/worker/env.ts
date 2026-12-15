@@ -4,6 +4,11 @@ export interface Env {
   DB: D1Database;
   BASE: DurableObjectNamespace<BaseDO>;
   FILES: R2Bucket;
+  S3_ENDPOINT?: string;
+  S3_BUCKET?: string;
+  S3_REGION?: string;
+  S3_ACCESS_KEY_ID?: string;
+  S3_SECRET_ACCESS_KEY?: string;
   ASSETS: Fetcher;
   MODE?: string;
   /** Read only when upgrading a database without instance settings. */
@@ -13,6 +18,10 @@ export interface Env {
   /** Separate one-use deployment secret for granting an existing account instance admin. */
   INSTANCE_ADOPTION_CODE?: string;
   APP_URL?: string;
+  OIDC_ISSUER?: string;
+  OIDC_CLIENT_ID?: string;
+  OIDC_CLIENT_SECRET?: string;
+  OIDC_MFA_ACR?: string;
   BENCH_TOKEN?: string;
   /** Automation runs per base per month; "0" means no limit. Default 10000. */
   AUTOMATION_MONTHLY_RUNS?: string;

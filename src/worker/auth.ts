@@ -77,7 +77,12 @@ export function clearCookie(secure: boolean): string {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }
 
-function readCookie(req: Request, name: string): string | null {
+export function strongProvider(env: Env): string {
+  return env.OIDC_ISSUER || env.OIDC_CLIENT_ID || env.OIDC_CLIENT_SECRET || env.OIDC_MFA_ACR
+    ? JSON.stringify([env.OIDC_ISSUER, env.OIDC_CLIENT_ID, env.OIDC_MFA_ACR || ""]) : "";
+}
+
+export function readCookie(req: Request, name: string): string | null {
   const header = req.headers.get("Cookie") ?? "";
   for (const part of header.split(/;\s*/)) {
     const i = part.indexOf("=");
@@ -88,14 +93,16 @@ function readCookie(req: Request, name: string): string | null {
 
 /** Resolves the caller from the session cookie or a `Bearer` personal access token. */
 export async function authenticate(env: Env, req: Request): Promise<{ user: User; via: "session" | "token"; sessionId?: string; tokenId?: string; policy?: TokenPolicy } | null> {
+  const provider = strongProvider(env);
   const auth = req.headers.get("Authorization");
   if (auth?.startsWith("Bearer ")) {
     const hash = await sha256(auth.slice(7).trim());
     const row = await env.DB.prepare(`SELECT u.id, u.email, u.name, t.id tid, p.workspace_id workspaceId,
       p.base_id baseId, p.level, p.expires_at expiresAt FROM api_tokens t JOIN users u ON u.id = t.user_id
       JOIN token_policies p ON p.token_id = t.id WHERE t.token_hash = ? AND p.expires_at > ?
+      AND (? = '' OR EXISTS (SELECT 1 FROM strong_tokens WHERE token_id = t.id AND provider = ?))
       AND NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = u.id)`)
-      .bind(hash, Date.now())
+      .bind(hash, Date.now(), provider, provider)
       .first<User & TokenPolicy & { tid: string }>();
     if (!row) return null;
     await env.DB.prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?").bind(Date.now(), row.tid).run();
@@ -105,8 +112,8 @@ export async function authenticate(env: Env, req: Request): Promise<{ user: User
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return null;
   const sid = await sha256(token);
-  const row = await env.DB.prepare("SELECT u.id, u.email, u.name, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = u.id)")
-    .bind(sid)
+  const row = await env.DB.prepare("SELECT u.id, u.email, u.name, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = u.id) AND (? = '' OR EXISTS (SELECT 1 FROM strong_sessions WHERE session_id = s.id AND provider = ?))")
+    .bind(sid, provider, provider)
     .first<{ id: string; email: string; name: string; expires_at: number }>();
   if (!row || row.expires_at < Date.now()) return null;
   return { user: { id: row.id, email: row.email, name: row.name }, via: "session", sessionId: sid };

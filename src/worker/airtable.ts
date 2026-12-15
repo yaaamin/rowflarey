@@ -1,12 +1,24 @@
 // Direct import from Airtable through its Web API, run as a resumable job from the base's alarm.
 // Phases: schema (tables + plain fields) -> records (pages of 100) -> links -> computed fields -> done.
 import type { Env } from "./env";
+import { jobRole } from "./modules/workspaces/socket-access";
+import { can } from "../shared/permissions";
+import { attachments, fileName, type AttachmentStore } from "./attachments";
 import type { Actor, BaseStore, FieldInput, MutationResult, RowInput } from "./base/store";
 import { UserError } from "./base/store";
 import type { Attachment, FieldOptions, FieldType } from "../shared/types";
 import { COLORS } from "../shared/types";
 import { rollupFnFromAirtable } from "../shared/rollup";
 import { newAttachmentId, newChoiceId } from "../shared/ids";
+
+export async function storeAirtableFile(files: AttachmentStore, baseId: string, file: { filename: string; type: string }, body: ReadableStream<Uint8Array>): Promise<Attachment> {
+  const id = newAttachmentId();
+  const key = `${baseId}/${id}/${fileName(file.filename)}`;
+  const size = await files.put(key, body, file.type);
+  return { id, name: file.filename, size, type: file.type, key };
+}
+
+export interface ImportAuthority { workspace: string; credential: string; kind: "session" | "token" }
 
 export interface AirtableImportInput {
   token: string;
@@ -39,6 +51,7 @@ interface State {
   offset?: string;
   imported: number;
   actor: Actor;
+  authority?: ImportAuthority;
   baseId: string;
 }
 
@@ -94,14 +107,14 @@ export class AirtableImporter {
     throw new UserError("Airtable rate limit, try again later");
   }
 
-  async start(actor: Actor, input: AirtableImportInput): Promise<number> {
+  async start(actor: Actor, input: AirtableImportInput, authority: ImportAuthority): Promise<number> {
     const token = input.token?.trim();
     const atBase = input.airtableBaseId?.trim().match(/app[A-Za-z0-9]{14}/)?.[0];
     if (!token || !atBase) throw new UserError("Paste a personal access token and a base id that starts with app");
     const meta = await this.call(token, `/meta/bases/${atBase}/tables`);
     const tables: AtTable[] = meta.tables ?? [];
     if (!tables.length) throw new UserError("No tables found in that base");
-    const state: State = { phase: "schema", token, atBase, tables, tableMap: {}, fieldMap: {}, tableIndex: 0, imported: 0, actor, baseId: this.store.meta("baseId") ?? "" };
+    const state: State = { phase: "schema", token, atBase, tables, tableMap: {}, fieldMap: {}, tableIndex: 0, imported: 0, actor, authority, baseId: this.store.meta("baseId") ?? "" };
     this.store.enqueueJob("airtable", "Importing from Airtable", state, 0);
     return this.store.one<{ id: number }>("SELECT max(id) id FROM _jobs")!.id;
   }
@@ -112,6 +125,9 @@ export class AirtableImporter {
 
   async step(jobId: number, state: State): Promise<{ more: boolean; schemaChanged?: boolean; result?: MutationResult; finished?: { tableId?: string } }> {
     try {
+      const auth = state.authority;
+      const role = auth && await jobRole(this.env, auth.workspace, state.baseId, state.actor.userId, auth.credential, auth.kind);
+      if (!role || !can(role, "schema")) throw new UserError("Import authorization expired. Start a new import.");
       switch (state.phase) {
         case "schema":
           this.createSchema(state);
@@ -252,11 +268,9 @@ export class AirtableImporter {
       try {
         const res = await fetch(a.url);
         if (!res.ok || !res.body) continue;
-        const id = newAttachmentId();
-        const key = `${state.baseId}/${id}/${a.filename.replace(/[^\w.\- ]+/g, "_")}`;
-        const obj = await this.env.FILES.put(key, res.body, { httpMetadata: { contentType: a.type } });
-        this.store.noteFile(key, obj?.size ?? a.size, Date.now());
-        out.push({ id, name: a.filename, size: a.size, type: a.type, key });
+        const file = await storeAirtableFile(attachments(this.env), state.baseId, a, res.body);
+        this.store.noteFile(file.key, file.size, Date.now());
+        out.push(file);
       } catch {
         // Skip attachments that can no longer be downloaded.
       }

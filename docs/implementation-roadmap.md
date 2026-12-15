@@ -4,7 +4,7 @@ This is the approved target for an independent AGPL-3.0-only product. Keep the e
 
 ## Implementation progress
 
-Seven of 15 issues have implementation changes and await user validation. Eight remain planned. No issues have been closed. The next planned work is [08. Windowed queries](../.scratch/modernization/issues/08-windows.md), which depends on issue 06.
+Thirteen of 15 issues await user validation. Two remain planned. No issues have been closed. Issue 08 needs benchmark results. Issue 09 needs cache and render measurements. Issue 10 needs frame times and memory measurements. Issue 11 needs comparative screenshots and visual review. Issues 12 and 13 need provider trials.
 
 | Issue | Phase | Status | Changes or planned work |
 | --- | --- | --- | --- |
@@ -15,16 +15,16 @@ Seven of 15 issues have implementation changes and await user validation. Eight 
 | [05. Capabilities](../.scratch/modernization/issues/05-capabilities.md) | 2 | Awaiting user validation | Separated record and schema permissions. Added restricted bases, scoped tokens and session revocation. |
 | [06. Revisions](../.scratch/modernization/issues/06-revisions.md) | 3 | Awaiting user validation | Added record revisions, guarded undo, bounded WebSocket replay and 30-day record recovery. |
 | [07. Jobs](../.scratch/modernization/issues/07-jobs.md) | 3 | Awaiting user validation | Added resumable bulk updates, computation progress, deferred automation checks and safeguards against duplicate delivery. |
-| [08. Queries](../.scratch/modernization/issues/08-windows.md) | 4 | Planned | Bound web and REST results and measure indexing costs. |
-| [09. Client](../.scratch/modernization/issues/09-client.md) | 5 | Planned | Separate metadata, record caches, edits and synchronization. |
-| [10. Grid](../.scratch/modernization/issues/10-grid.md) | 6 | Planned | Support navigation and selection across unloaded windows. |
-| [11. Visual rollout](../.scratch/modernization/issues/11-visual-rollout.md) | 7 | Planned | Extend the reviewed workspace design across product workflows. |
-| [12. Enterprise controls](../.scratch/modernization/issues/12-enterprise.md) | 8 | Planned | Add identity providers, groups, service accounts and finer permissions. |
-| [13. Storage](../.scratch/modernization/issues/13-storage.md) | 9 | Planned | Support external S3-compatible storage alongside R2. |
+| [08. Queries](../.scratch/modernization/issues/08-windows.md) | 4 | Awaiting user validation | Bounded web and REST pages, added cursor checks and deferred counts, and added a typed projection benchmark. Measurements are pending. |
+| [09. Client](../.scratch/modernization/issues/09-client.md) | 5 | Awaiting user validation | Separated metadata, bounded row windows, pending edits, history and WebSocket updates. Added cache and render counters. |
+| [10. Grid](../.scratch/modernization/issues/10-grid.md) | 6 | Awaiting user validation | Added indexed grid windows, group counts, range operations, query selection with exclusions and record navigation outside the canvas. |
+| [11. Visual rollout](../.scratch/modernization/issues/11-visual-rollout.md) | 7 | Awaiting user validation | Shared the workspace palette, added personal display settings and a mobile record list, and separated filter and sort drafts from shared saves. |
+| [12. Enterprise controls](../.scratch/modernization/issues/12-enterprise.md) | 8 | Awaiting user validation | Added [REST service accounts](security-model.md#rest-service-accounts), OIDC with provider MFA, [read-only group roles](security-model.md#enterprise-data-policies) scoped by table, field and record, versioned automation approvals and audit events. |
+| [13. Storage](../.scratch/modernization/issues/13-storage.md) | 9 | Awaiting user validation | Added [external S3 storage](self-hosting.md#external-attachment-storage) for attachments, imports, AI reads and cleanup. R2 remains the default. Provider comparison is pending. |
 | [14. Recovery](../.scratch/modernization/issues/14-recovery.md) | 9 | Planned | Demonstrate portable restoration and safe failover. |
 | [15. Release](../.scratch/modernization/issues/15-release.md) | 10 | Planned | Qualify independent artifacts and publish measured limits. |
 
-### Pending validation for issues 01 through 07
+### Pending validation for issues 01 through 13
 
 - Check a clean `bun install --frozen-lockfile`, then run `bun run typecheck`, `bun run test`, `bun run build` and `bun run build:docker`.
 - Review the [workspace redesign](visual-redesign.md) at 390, 768 and 1440 pixels in both themes. Check keyboard navigation and missing workspace access.
@@ -33,6 +33,13 @@ Seven of 15 issues have implementation changes and await user validation. Eight 
 - Rehearse the per-base storage migration on a copy. Check concurrent edits, stale undo, reconnects, permission changes and recovery of deleted attachments against [issue 06](../.scratch/modernization/issues/06-revisions.md).
 
 - Interrupt a bulk update, change permissions and verify progress after restart. Check stale formulas, export refusal and uncertain HTTP and email delivery against [issue 07](../.scratch/modernization/issues/07-jobs.md).
+- Check grouped page boundaries, stale cursors, formula offsets and exact counts against [issue 08](../.scratch/modernization/issues/08-windows.md). Run the [projection comparison](performance-targets.md#typed-projection-experiment) before changing the capacity target.
+- Check stale searches, draft preservation, permission loss and paging against [issue 09](../.scratch/modernization/issues/09-client.md). Record the row cache bytes and render counts.
+- Check distant jumps, collapsed groups, range edits, undo, query exclusions and keyboard record editing against [issue 10](../.scratch/modernization/issues/10-grid.md). Record frame intervals and peak memory.
+- Compare the [visual rollout](visual-redesign.md#workflow-review) at 390, 768 and 1440 pixels in both themes. Verify personal preferences, shared saves, focus recovery and record links against [issue 11](../.scratch/modernization/issues/11-visual-rollout.md).
+
+- Rehearse migrations 0010 and 0011, then check provider sign-in, reader isolation, credential rotation, audit history and queued operations against [issue 12](../.scratch/modernization/issues/12-enterprise.md).
+- Run the [attachment contract](../.scratch/modernization/issues/13-storage.md) with local R2 and a disposable S3 bucket. Repeat the file workflow on Cloudflare staging.
 
 Record results in the linked issue before marking it closed. The [local specification](../.scratch/modernization/spec.md) describes the tracking conventions.
 

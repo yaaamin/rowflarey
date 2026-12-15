@@ -1,6 +1,7 @@
 // Small UI primitives shared by every screen.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Dialog } from "@base-ui/react/dialog";
 import { dismiss, useToasts } from "./toast";
 import type { FieldType } from "../shared/types";
 
@@ -105,6 +106,8 @@ const openModals: object[] = [];
 /** Motion is opt-in; changing the record inside an open dialog stays instant. */
 export function Modal({ title, onClose, children, width = 560, footer, animateEntrance = false, animateExit = false }: { title?: ReactNode; onClose: () => void; children: ReactNode; width?: number; footer?: ReactNode; animateEntrance?: boolean; animateExit?: boolean }) {
   const [self] = useState(() => ({}));
+  const popup = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const [closing, setClosing] = useState(false);
   const closeRef = useRef(onClose);
   useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
@@ -126,7 +129,7 @@ export function Modal({ title, onClose, children, width = 560, footer, animateEn
   }, [self]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("[data-combobox-popup]") && openModals[openModals.length - 1] === self) {
+      if (e.key === "Escape" && !document.querySelector("[data-combobox-popup], .popover") && openModals[openModals.length - 1] === self) {
         e.stopPropagation();
         onClose();
       }
@@ -134,23 +137,25 @@ export function Modal({ title, onClose, children, width = 560, footer, animateEn
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose, self]);
-  return createPortal(
+  return <Dialog.Root open modal="trap-focus" disablePointerDismissal>
+    <Dialog.Portal>
     <div className={"modal-backdrop" + (animateEntrance ? " modal-entrance" : "")} data-closing={closing} onMouseDown={e => e.target === e.currentTarget && requestClose()}>
-      <div className="modal" style={{ width }} role="dialog" aria-modal="true" {...(closing ? { inert: "" } : {})}>
+      <Dialog.Popup className="modal" style={{ width }} aria-modal="true" finalFocus={() => opener?.isConnected ? opener : true}
+        ref={popup} initialFocus={() => !popup.current?.contains(document.activeElement)} {...(closing ? { inert: "" } : {})}>
         {title !== undefined && (
           <div className="modal-head">
-            <div className="modal-title">{title}</div>
-            <button className="icon-btn" onClick={requestClose} aria-label="Close">
+            <Dialog.Title render={<div />} className="modal-title">{title}</Dialog.Title>
+            <Dialog.Close className="icon-btn" onClick={requestClose} aria-label="Close">
               <Icon name="x" />
-            </button>
+            </Dialog.Close>
           </div>
         )}
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
-      </div>
-    </div>,
-    document.body,
-  );
+      </Dialog.Popup>
+    </div>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }
 
 /** A floating panel anchored to an element or a rectangle; closes on outside click or Escape. */
@@ -163,6 +168,16 @@ export function Popover({ anchor, onClose, children, width, align = "start", cla
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!(anchor instanceof HTMLElement)) return;
+    const panel = ref.current;
+    if (!panel?.contains(document.activeElement)) {
+      panel?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled), [tabindex="0"]')?.focus({ preventScroll: true });
+    }
+    return () => {
+      if (panel?.contains(document.activeElement) && anchor.isConnected) anchor.focus({ preventScroll: true });
+    };
+  }, [anchor]);
   const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number }>({ left: -9999, top: -9999, maxHeight: 400 });
   useLayoutEffect(() => {
     if (!anchor) return;
@@ -274,7 +289,7 @@ export function Avatar({ name, color, size = 26, title }: { name: string; color?
     .map(s => s[0]!.toUpperCase())
     .join("");
   return (
-    <span className="avatar" title={title ?? name} style={{ width: size, height: size, background: color ?? "var(--accent-bg)", fontSize: size * 0.42 }}>
+    <span className="avatar" title={title ?? name} style={{ width: size, height: size, background: color ?? "var(--accent-bg)", color: color ? undefined : "var(--ink)", fontSize: size * 0.42 }}>
       {initials || "?"}
     </span>
   );

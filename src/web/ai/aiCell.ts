@@ -10,15 +10,15 @@ export interface AiData {
 }
 export type AiCell = CustomCell<AiData>;
 
-export function aiCell(base: GridCell, state: AiCellState): GridCell {
+export function aiCell(base: GridCell, state: AiCellState, colors = { edited: "#fff8e6", error: "#b42318", muted: "#606c80" }): GridCell {
   const text = "displayData" in base && typeof base.displayData === "string" ? base.displayData : "copyData" in base && typeof base.copyData === "string" ? base.copyData : "";
-  if (state.s === "edited") return { ...base, themeOverride: { bgCell: "#fff8e6" } } as GridCell;
+  if (state.s === "edited") return { ...base, themeOverride: { bgCell: colors.edited } } as GridCell;
   // Text, number and URL cells stay editable in the grid: a person may type over a waiting or failed cell.
   if (base.kind === GridCellKind.Text || base.kind === GridCellKind.Number || base.kind === GridCellKind.Uri) {
     const label = state.s === "error" ? `! ${state.e ?? "Failed"}` : AI_STATE_TEXT[state.s];
-    return { ...base, displayData: label, contentAlign: undefined, themeOverride: { textDark: state.s === "error" ? "#b42318" : "#8a837b" } } as GridCell;
+    return { ...base, displayData: label, contentAlign: undefined, themeOverride: { textDark: state.s === "error" ? colors.error : colors.muted } } as GridCell;
   }
-  return { kind: GridCellKind.Custom, data: { kind: "rf-ai", state: state.s, text, error: state.e }, copyData: text, allowOverlay: false, readonly: true } as AiCell;
+  return { kind: GridCellKind.Custom, themeOverride: { textLight: state.s === "error" ? colors.error : colors.muted }, data: { kind: "rf-ai", state: state.s, text, error: state.e }, copyData: text, allowOverlay: false, readonly: true } as AiCell;
 }
 
 /** Cuts text to the width with "...", instead of squeezing it. */
@@ -49,7 +49,7 @@ export const aiRenderer: CustomRenderer<AiCell> = {
     const failed = cell.data.state === "error";
     const label = failed ? `! ${cell.data.error ?? "Failed"}` : cell.data.state === "running" ? "Generating..." : "Waiting...";
     const room = rect.width - 2 * pad;
-    ctx.fillStyle = failed ? "#b42318" : theme.textLight;
+    ctx.fillStyle = theme.textLight;
     ctx.fillText(fit(ctx, label, room), rect.x + pad, cell.data.text ? cy - 7 : cy);
     if (cell.data.text) {
       ctx.fillStyle = theme.textMedium;

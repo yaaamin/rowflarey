@@ -55,6 +55,8 @@ credentials.post("/tokens", async c => {
       .bind(id, user.id, name || "API token", await sha256(token), now, c.get("sessionId")!, user.id, now),
     db.prepare(`INSERT INTO token_policies (token_id, workspace_id, base_id, level, expires_at)
       SELECT ?, ?, ?, ?, ? WHERE changes() = 1`).bind(id, workspaceId ?? null, baseId ?? null, limit, expiresAt),
+    db.prepare(`INSERT INTO strong_tokens(token_id, provider) SELECT ?, provider FROM strong_sessions
+      WHERE session_id = ? AND changes() = 1`).bind(id, c.get("sessionId")!),
   ]);
   if (!created.meta.changes) throw new HttpError(401, "Sign in required");
   return c.json({ id, token, expiresAt });

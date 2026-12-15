@@ -1,14 +1,18 @@
 // Rowflare Worker: control plane (accounts, workspaces, bases in D1), routing to one Durable Object per base,
-// attachments in R2, public forms and the REST API. Static app assets are served by Workers Assets.
+// attachments in R2 or S3, public forms and the REST API. Static app assets are served by Workers Assets.
 import { Hono } from "hono";
 import { buildOpenApi, scalarHtml } from "./api-docs";
 import { buildBaseOpenApi } from "./api-docs-schema";
 import { baseAccess, HttpError, stubFor, workspaceMembers, type AppContext, type Vars } from "./access";
 import { can, roles } from "../shared/permissions";
+import { serviceAccounts, serviceAuth, serviceSecret } from "./modules/workspaces/serviceAccounts";
 import { credentials, revokeSession } from "./modules/workspaces/credentials";
 import { privacy } from "./modules/workspaces/privacy";
 import type { Env } from "./env";
-import { authenticate, clearCookie, hashPassword, randomToken, sha256, verifyPassword, type User } from "./auth";
+import { attachments, deleteBaseFiles, fileName, readAttachment } from "./attachments";
+import { oidc } from "./oidc";
+import { enterprise } from "./modules/workspaces/enterprise";
+import { authenticate, strongProvider, clearCookie, hashPassword, randomToken, sha256, verifyPassword, type User } from "./auth";
 import { requireUser } from "./access";
 import { requireWorkspace } from "./modules/workspaces/access";
 import { listWorkspaces } from "./modules/workspaces/repository";
@@ -67,7 +71,10 @@ app.use("/api/*", async (c, next) => {
   }
   useDevHosting(c.env);
   await ensureSchema(c.env);
-  const auth = await authenticate(c.env, c.req.raw);
+  const secret = serviceSecret(c);
+  if (secret && !c.req.path.startsWith("/api/v1/")) throw new HttpError(403, "Service accounts require REST v1");
+  const auth = secret ? await serviceAuth(c.env, secret) : await authenticate(c.env, c.req.raw);
+  c.set("service", !!secret);
   c.set("user", auth?.user ?? null);
   c.set("via", auth?.via ?? null);
   c.set("sessionId", auth?.sessionId);
@@ -98,7 +105,7 @@ async function body<T>(c: AppContext): Promise<T> {
 }
 
 function unwrap<T>(r: { ok: true; value: T } | { ok: false; error: string; status?: number; limit?: LimitInfo }): T {
-  if (!r.ok) throw r.limit ? failure(r, 400) : new HttpError(400, r.error);
+  if (!r.ok) throw failure(r, 400);
   return r.value;
 }
 
@@ -124,7 +131,8 @@ app.get("/api/config", async c => {
     billing: !!hosting().billing,
     accountMail: !!instanceMailer(c.env),
     emailAuth: emailAuthMode(c.env),
-    signInOptions: hosting().signInOptions?.(c.env) ?? [],
+    ...(strongProvider(c.env) ? { oidc: true } : {}),
+    signInOptions: strongProvider(c.env) ? [{ id: "oidc", label: "Sign in with OpenID Connect", url: "/api/auth/oidc/start" }] : hosting().signInOptions?.(c.env) ?? [],
     templates: TEMPLATES,
   });
 });
@@ -147,7 +155,7 @@ app.post("/api/setup", async c => {
   const { userId, workspaceId } = await claimInstance(c.env, { name, email, workspaceName, password, code });
   c.executionCtx.waitUntil(Promise.resolve().then(() => hosting().onWorkspaceCreated?.(c.env, workspaceId, userId))
     .catch(e => console.error("setup workspace notification failed", e)));
-  c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
+  if (!strongProvider(c.env)) c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
   return c.json({ workspaceId }, 201);
 });
 
@@ -180,7 +188,7 @@ app.route("/api/admin/instance", administration);
 
 /** Password routes exist only in password mode, the code routes only in code mode. */
 function requireEmailAuth(c: AppContext, mode: "password" | "code") {
-  if (emailAuthMode(c.env) !== mode) throw new HttpError(404, "Not found");
+  if (strongProvider(c.env) || emailAuthMode(c.env) !== mode) throw new HttpError(404, "Not found");
 }
 
 app.post("/api/auth/code", async c => {
@@ -417,13 +425,9 @@ async function createBase(env: Env, wsId: string, name: string, template: string
 }
 
 async function destroyBase(env: Env, baseId: string) {
+  const files = attachments(env);
   await stubFor(env, baseId).destroy();
-  let cursor: string | undefined;
-  do {
-    const list = await env.FILES.list({ prefix: baseId + "/", cursor });
-    if (list.objects.length) await env.FILES.delete(list.objects.map(o => o.key));
-    cursor = list.truncated ? list.cursor : undefined;
-  } while (cursor);
+  await deleteBaseFiles(files, baseId);
   await env.DB.prepare("DELETE FROM bases WHERE id = ?").bind(baseId).run();
 }
 
@@ -476,7 +480,8 @@ app.post("/api/bases/:base/rows/check", async c => {
 app.post("/api/bases/:base/query", async c => {
   const a = await baseAccess(c, c.req.param("base"), "read");
   const b = await body<{ tableId: string } & import("./base/store").QueryInput>(c);
-  return c.json(unwrap(await a.stub.query(b.tableId, b)));
+  const authority = JSON.stringify([a.user.id, a.role, a.restricted, c.get("tokenId"), c.get("policy")]);
+  return c.json(unwrap(await a.stub.query(b.tableId, b, authority)));
 });
 
 app.post("/api/bases/:base/aggregate", async c => {
@@ -578,7 +583,9 @@ app.get("/api/bases/:base/export.csv", async c => {
 app.post("/api/bases/:base/import/airtable", async c => {
   const a = await baseAccess(c, c.req.param("base"), "schema");
   const b = await body<{ token: string; airtableBaseId: string }>(c);
-  return c.json(unwrap(await a.stub.startAirtableImport(a.actor, b)));
+  return c.json(unwrap(await a.stub.startAirtableImport(a.actor, b, {
+    workspace: a.base.workspace_id, kind: c.get("via")!, credential: c.get("sessionId") ?? c.get("tokenId")!,
+  })));
 });
 
 // ---------- attachments ----------
@@ -599,12 +606,13 @@ async function storeUpload(c: AppContext, baseId: string, workspaceId: string, o
   if (max !== undefined && used + size > max) throw over(size);
   const attId = newAttachmentId();
   // Form uploads live under a distinct prefix so submissions cannot reference arbitrary files.
-  const key = `${baseId}/${opts.form ? "form-" : ""}${attId}/${name.replace(/[^\w.\- ]+/g, "_")}`;
-  const obj = await c.env.FILES.put(key, c.req.raw.body, { httpMetadata: { contentType: type } });
-  const stored = obj?.size ?? size;
+  const key = `${baseId}/${opts.form ? "form-" : ""}${attId}/${fileName(name)}`;
+  const files = attachments(c.env);
+  const stored = await files.put(key, c.req.raw.body, type);
   // Without a Content-Length the size is known only now.
-  if (max !== undefined && used + stored > max) {
-    await c.env.FILES.delete(key);
+  if (stored > MAX_UPLOAD || (max !== undefined && used + stored > max)) {
+    await files.delete([key]);
+    if (stored > MAX_UPLOAD) throw new HttpError(413, "Files are limited to 100 MB");
     throw over(stored);
   }
   await addUpload(c.env, workspaceId, stored);
@@ -633,17 +641,9 @@ app.get("/api/files/*", async c => {
 });
 
 async function serveFile(c: AppContext, key: string): Promise<Response> {
-  const obj = await c.env.FILES.get(key, { range: c.req.raw.headers, onlyIf: c.req.raw.headers });
-  if (!obj) throw new HttpError(404, "File not found");
-  const headers = new Headers();
-  obj.writeHttpMetadata(headers);
-  headers.set("etag", obj.httpEtag);
-  headers.set("Cache-Control", "private, no-store");
-  const inline = /^(image|video|audio)\/|^application\/pdf$/.test(obj.httpMetadata?.contentType ?? "");
-  headers.set("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${key.split("/").pop()}"`);
-  headers.set("X-Content-Type-Options", "nosniff");
-  if (!("body" in obj)) return new Response(null, { status: 304, headers });
-  return new Response(obj.body, { headers, status: c.req.header("Range") && obj.range ? 206 : 200 });
+  const response = await readAttachment(attachments(c.env), key, c.req.raw.headers);
+  if (!response) throw new HttpError(404, "File not found");
+  return response;
 }
 
 // ---------- public forms ----------
@@ -675,7 +675,7 @@ app.delete("/api/bases/:base/forms/:share", async c => {
 });
 
 async function loadShare(env: Env, shareId: string) {
-  const share = await env.DB.prepare("SELECT s.base_id, s.table_id, s.view_id, b.workspace_id FROM shares s JOIN bases b ON b.id = s.base_id WHERE s.id = ? AND NOT EXISTS (SELECT 1 FROM restricted_bases WHERE base_id = b.id)")
+  const share = await env.DB.prepare("SELECT s.base_id, s.table_id, s.view_id, b.workspace_id FROM shares s JOIN bases b ON b.id = s.base_id WHERE s.id = ? AND NOT EXISTS (SELECT 1 FROM private_bases WHERE base_id = b.id)")
     .bind(shareId)
     .first<{ base_id: string; table_id: string; view_id: string; workspace_id: string }>();
   if (!share) throw new HttpError(404, "This form is no longer available");
@@ -774,7 +774,7 @@ app.delete("/api/bases/:base/views/:view/share", async c => {
 });
 
 async function loadViewShare(env: Env, shareId: string) {
-  const share = await env.DB.prepare("SELECT base_id, view_id FROM shares WHERE id = ? AND NOT EXISTS (SELECT 1 FROM restricted_bases WHERE base_id = shares.base_id)").bind(shareId).first<{ base_id: string; view_id: string }>();
+  const share = await env.DB.prepare("SELECT base_id, view_id FROM shares WHERE id = ? AND NOT EXISTS (SELECT 1 FROM private_bases WHERE base_id = shares.base_id)").bind(shareId).first<{ base_id: string; view_id: string }>();
   const gone = new HttpError(404, "This link is no longer available");
   if (!share) throw gone;
   const stub = stubFor(env, share.base_id);
@@ -801,7 +801,10 @@ app.get("/api/shared/:share/files/:row/*", async c => {
   return serveFile(c, key);
 });
 
+app.route("/api/auth/oidc", oidc);
+app.route("/api", enterprise);
 app.route("/api", credentials);
+app.route("/api", serviceAccounts);
 app.route("/api", privacy);
 
 app.route("/api", aiRoutes);

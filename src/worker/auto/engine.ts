@@ -23,6 +23,7 @@ export interface EngineHost {
   automationsChanged(): void;
   /** False while the workspace is paused; runs are skipped then. */
   canRun(): Promise<boolean>;
+  authorize?(run: RunRecord): Promise<boolean>;
 }
 
 export class AutomationEngine {
@@ -178,7 +179,12 @@ export class AutomationEngine {
       repo.saveRun(id, run.test ? { status: "failed", error: "Computation in progress", finishedAt: now() } : { status: "queued" });
       return repo.getRun(id)!;
     }
-    const out = await executeRun(run, { store: this.h.store, net: this.h.net(), baseUrl: this.h.baseUrl(), now, onStep: (steps, resume) => repo.saveRun(id, { steps, resume }) });
+    const authorize = () => this.h.authorize?.(run).catch(() => false) ?? Promise.resolve(true);
+    if (!await authorize()) {
+      repo.saveRun(id, { status: "skipped", error: "Automation identity is not authorized", finishedAt: now() });
+      return repo.getRun(id) ?? { ...run, status: "skipped" };
+    }
+    const out = await executeRun(run, { authorize, store: this.h.store, net: this.h.net(), baseUrl: this.h.baseUrl(), now, onStep: (steps, resume) => repo.saveRun(id, { steps, resume }) });
     const retry = out.status === "waiting_retry";
     // Failed runs keep whole outputs too, for "Run again".
     repo.saveRun(id, { status: out.status, steps: out.steps, error: out.error, nextAt: out.nextAt, attempt: retry && !out.paused ? run.attempt + 1 : run.attempt, finishedAt: retry ? null : now(), resume: out.status === "succeeded" ? null : out.resume });

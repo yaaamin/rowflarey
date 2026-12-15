@@ -10,7 +10,7 @@ This is a target design. Follow [self-hosting](self-hosting.md) for current inst
 
 Never point multiple Miniflare processes at the same writable state. The current single-replica Helm deployment is not proof of automatic failover. Before promotion, fence the old owner, establish consistent storage, resume alarms and cron dispatch once, and reconnect browsers. Exercise node loss and network isolation. Active-active routing and rolling stateful upgrades remain deferred.
 
-Keep R2 native on Cloudflare and local through Miniflare by default. Only S3-compatible external object storage is in scope. Cover conditional and range reads, streaming writes, listing, cleanup, AI inputs and Airtable imports in adapter tests. Do not substitute object storage for SQLite volumes.
+Attachments use native R2 on Cloudflare or local R2 through Miniflare by default. Both profiles can use [external S3 storage](self-hosting.md#external-attachment-storage). Provider validation is pending in [issue 13](../.scratch/modernization/issues/13-storage.md). Keep SQLite volumes separate.
 
 ## Operations
 

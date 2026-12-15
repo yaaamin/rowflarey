@@ -98,6 +98,60 @@ describe("base store", () => {
     });
   });
 
+  it("caps ID-only requests and streams exact operations past the cap", async () => {
+    await withStore("window-cap", s => {
+      const { tableId } = s.createTable(actor, { name: "Large", fields: [{ name: "Name", type: "text" }] });
+      // Equal manual order forces the final record ID tie breaker on both pages.
+      s.sql.exec(`INSERT INTO ${s.table(tableId).phys}(ord, created_at, updated_at) SELECT 'a0', 1, 1 FROM json_each(?)`, JSON.stringify(Array(2003).fill(0)));
+      const first = s.query(tableId, { limit: 0, idsLimit: 9000 });
+      expect(first.ids).toHaveLength(2000);
+      expect(first.rows).toEqual([]);
+      expect(first.total).toBe(2003);
+      const end = s.query(tableId, { cursor: first.nextCursor });
+      expect(end.ids).toEqual([2001, 2002, 2003]);
+      expect(end.nextCursor).toBeUndefined();
+      expect(Array.from(s.iterateRows(tableId), batch => batch.length)).toEqual([1000, 1000, 3]);
+      expect(s.aggregate(tableId, { metrics: [{ fn: "count", as: "n" }] }).total).toBe(2003);
+    });
+  });
+
+  it("seeks across grouped ties, nulls and sparse offsets without mixing queries", async () => {
+    await withStore("windowed", s => {
+      const p = setupProjects(s);
+      const name = p.f(p.tasks, "Name"), hours = p.f(p.tasks, "Hours"), status = p.f(p.tasks, "Status");
+      const data = ["alpha", "Alpha", "B", "C", "D", "E", "F"];
+      s.createRows(actor, p.tasks, data.map((v, i) => ({ cells: {
+        [name]: v, [hours]: i < 2 ? 7 : i === 2 ? 1 : null, [status]: i < 4 ? "Todo" : i === 4 ? "Done" : null,
+      } })));
+      const spec = {
+        groupLevels: [{ fieldId: status, dir: "asc" as const }], groupFieldId: status,
+        sorts: [{ fieldId: hours, dir: "desc" as const }, { fieldId: name, dir: "asc" as const }],
+      };
+      const reference = s.query(p.tasks, spec);
+      expect(reference.rows.map(r => r.cells[name])).toEqual(data);
+      const query = { ...spec, limit: 1, count: "defer" as const };
+      let page = s.query(p.tasks, query, "reader");
+      const token = page.nextCursor!;
+      expect(page.countPending).toBe(true);
+      expect(() => s.query(p.tasks, { ...query, cursor: token }, "other")).toThrow(/Refresh/);
+      expect(() => s.query(p.tasks, { ...query, search: "alpha", cursor: token }, "reader")).toThrow(/Refresh/);
+      expect(s.query(p.tasks, { ...query, offset: 5 }, "reader").ids).toEqual(reference.ids.slice(5, 6));
+      for (let i = 0; i < data.length; i++) {
+        expect(page.ids).toEqual([reference.ids[i]]);
+        expect(page.groups).toEqual([reference.groups![i]]);
+        expect(page.groupKeys).toEqual([reference.groupKeys![i]]);
+        if (page.nextCursor) page = s.query(p.tasks, { ...query, cursor: page.nextCursor }, "reader");
+      }
+      expect(page.nextCursor).toBeUndefined();
+      expect(page.total).toBe(data.length);
+      expect(s.query(p.tasks, { ...spec, offset: 300 }).total).toBe(data.length);
+      expect(() => s.query(p.tasks, { idsLimit: -1 })).toThrow(/window/);
+      const formula = s.formulaPage(p.tasks, { offset: 1, limit: 1 }, "{Hours} > 2", []);
+      expect(formula.total).toBe(2);
+      expect(formula.rows[0].cells[name]).toBe("Alpha");
+    });
+  });
+
   it("filters, sorts and searches", async () => {
     await withStore("query", s => {
       const p = setupProjects(s);
@@ -390,6 +444,31 @@ describe("base store", () => {
       expect(q({ from: "2026-04-01" })).toThrow("Range start must not be after its end");
       expect(q({ from: "2020-01-01", to: "2024-01-01" })).toThrow("A range can span at most 3 years");
       expect(q({ startFieldId: F.name })).toThrow("The start field must be a date field");
+    });
+  });
+
+  it("returns complete group runs and rejects stale jumps and bulk selections", async () => {
+    await withStore("grid-snapshot", s => {
+      const p = seedAggregate(s);
+      const spec = { grid: true, groupLevels: [{ fieldId: p.status, dir: "desc" as const }], idsLimit: 1, count: "defer" as const };
+      const first = s.query(p.tasks, spec);
+      expect(first.total).toBe(4);
+      expect(first.outline).toEqual([
+        { keys: ["selDone00000"], count: 2 }, { keys: ["selTodo00000"], count: 1 }, { keys: [null], count: 1 },
+      ]);
+      const jump = { ...spec, snapshot: first.snapshot, offset: 2 };
+      const page = s.query(p.tasks, jump);
+      expect(page.outline).toBeUndefined();
+      expect(page.rows[0].cells[p.tname]).toBe("t1");
+      const request = {
+        requestId: "grid-test", tableId: p.tasks, filters: { conjunction: "and" as const, conditions: [] },
+        selection: { snapshot: first.snapshot!, expected: 3, search: "t", exclude: page.ids }, cells: { [p.tname]: null },
+      };
+      const { phys, where } = s.bulkSelection(request);
+      expect(s.all(`SELECT id FROM ${phys} WHERE ${where.sql}`, ...where.params)).toHaveLength(3);
+      s.createRows(actor, p.tasks, [{ cells: { [p.tname]: "t5" } }]);
+      expect(() => s.query(p.tasks, jump)).toThrow(/Refresh/);
+      expect(() => s.bulkSelection(request)).toThrow(/changed/);
     });
   });
 

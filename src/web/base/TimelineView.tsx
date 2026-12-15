@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Cells, Field, Row, View } from "../../shared/types";
 import { COMPUTED_TYPES, isNumberField } from "../../shared/types";
 import { Button, Empty, Icon, Popover, Spinner } from "../ui";
-import { type BaseClient, primaryText, useBase } from "./client";
+import { type BaseClient, primaryText, useRecords } from "./client";
 import { isEmpty, valueOf } from "./cards";
 import { DateSetup, dateFields } from "./DateSetup";
 import { laneKeys, lanesFor, NONE } from "./lanes";
@@ -39,7 +39,7 @@ interface Props {
 const LANE_TYPES = new Set(["singleSelect", "user", "link"]);
 
 export default function TimelineView(props: Props) {
-  useBase(props.client);
+  useRecords(props.client, props.view.tableId, props.view.id);
   const view = props.client.view(props.view.id) ?? props.view;
   const options = dateFields(props.client, view.tableId);
   const start = options.find(f => f.id === view.config.dateFieldId);
@@ -110,7 +110,7 @@ function TimelineBody({ client, view, search, onExpand, start, options }: Props 
   const ids = st?.ids ?? [];
   useEffect(() => {
     client.ensureRows(tableId, ids);
-  });
+  }, [client, tableId, ids]);
 
   const editable = client.writable && !COMPUTED_TYPES.has(start.type) && (!end || !COMPUTED_TYPES.has(end.type));
   // The end handle needs somewhere to write: an end date, or a duration that is not computed.

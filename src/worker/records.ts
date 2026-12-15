@@ -2,8 +2,7 @@
 import { failure, type LimitInfo } from "./hosting";
 import type { Attachment, Field, LinkValue, Member, PathCellInfo, Row, Schema, Table } from "../shared/types";
 import { COMPUTED_TYPES } from "../shared/types";
-import { compileFormula, evaluate, FormulaError, truthy } from "../shared/formula";
-import { formulaValue } from "../shared/cells";
+import type { QueryInput } from "./base/store";
 import { baseAccess, HttpError, workspaceMembers, type AppContext, type BaseAccess } from "./access";
 import type { MutationResult } from "./base/store";
 
@@ -121,35 +120,10 @@ export async function loadTable(c: AppContext, baseId: string, tableKey: string,
   return { a, schema, table, fields, members, origin: new URL(c.req.url).origin };
 }
 
-/** Evaluates an Airtable formula per row (in the Worker) and keeps the ids where it is truthy, preserving order. */
-export async function filterIdsByFormula(t: TableCtx, ids: number[], formula: string): Promise<number[]> {
-  let compiled;
-  try {
-    // Path lookup cells hold at most 100 records and may be incomplete, so a formula over them could call used records unused.
-    compiled = compileFormula(formula, t.fields.filter(f => f.type !== "pathLookup").map(f => ({ id: f.id, name: f.name })));
-  } catch (e) {
-    throw new HttpError(422, e instanceof FormulaError ? `Invalid filterByFormula: ${e.message}` : "Invalid filterByFormula");
+export async function recordPage(t: TableCtx, q: QueryInput, formula?: string) {
+  if (formula) {
+    const names = Array.from(t.members, ([id, m]): [string, string] => [id, m.name]);
+    return unwrap(await t.a.stub.formulaPage(t.table.id, q, formula, names));
   }
-  const keep: number[] = [];
-  const fmap = new Map(t.fields.map(f => [f.id, f]));
-  const userName = (id: string) => t.members.get(id)?.name ?? id;
-  for (let i = 0; i < ids.length; i += 1000) {
-    const rows = unwrap(await t.a.stub.rows(t.table.id, ids.slice(i, i + 1000)));
-    for (const r of rows) {
-      const v = evaluate(compiled.ast, {
-        get: fid => {
-          const f = fmap.get(fid);
-          if (!f) return null;
-          const raw = f.type === "createdTime" ? r.createdAt : f.type === "modifiedTime" ? r.updatedAt : f.type === "autonumber" ? r.id : r.cells[f.id];
-          return formulaValue(f, raw, { userName });
-        },
-        recordId: r.id,
-        createdTime: new Date(r.createdAt).toISOString(),
-        modifiedTime: new Date(r.updatedAt).toISOString(),
-        now: new Date(),
-      });
-      if (truthy(v) && v !== "#ERROR!") keep.push(r.id);
-    }
-  }
-  return keep;
+  return unwrap(await t.a.stub.query(t.table.id, q, JSON.stringify([t.a.user.id, t.a.role, t.a.restricted])));
 }

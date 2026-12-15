@@ -1,6 +1,6 @@
 // Request context helpers shared by the app routes and the public API.
 import type { Context } from "hono";
-import { membershipQuery, visibleBase } from "./modules/workspaces/repository";
+import { membershipQuery, serviceQuery, visibleBase } from "./modules/workspaces/repository";
 import { can, effectiveRole, type TokenPolicy } from "../shared/permissions";
 import type { BaseRow } from "../shared/workspaces";
 import type { Env } from "./env";
@@ -11,12 +11,12 @@ import type { Member, Role } from "../shared/types";
 
 /** RPC view of the Base Durable Object (workers-types maps `unknown` payloads to never, so type it directly). */
 export type BaseStub = {
-  [K in "init" | "destroy" | "setMembers" | "schema" | "query" | "rows" | "sharedPage" | "sharedFile" | "explainPath" | "aggregate" | "aggregateRecords" | "exportCsv" | "findTable" | "rowOp" | "schemaOp" | "startAirtableImport" | "submitBulk" | "bulkStatus" | "cancelBulk" | "retryMaintenance" | "automationList" | "automationOp" | "automationRuns" | "webhook" | "runButton" | "testRun" | "retryRun" | "aiWake" | "aiGenerate" | "aiStop" | "aiStatus" | "aiPreview" | "checkRoom" | "noteFile" | "storageScan" | "filesSwept" | "usageSummary" | "planChanged"]: BaseDO[K] extends (...a: infer A) => infer R
+  [K in "readerPage" | "init" | "destroy" | "setMembers" | "schema" | "query" | "formulaPage" | "rows" | "sharedPage" | "sharedFile" | "explainPath" | "aggregate" | "aggregateRecords" | "exportCsv" | "findTable" | "rowOp" | "schemaOp" | "startAirtableImport" | "submitBulk" | "bulkStatus" | "cancelBulk" | "retryMaintenance" | "automationList" | "automationOp" | "automationRuns" | "webhook" | "runButton" | "testRun" | "retryRun" | "aiWake" | "aiGenerate" | "aiStop" | "aiStatus" | "aiPreview" | "checkRoom" | "noteFile" | "storageScan" | "filesSwept" | "usageSummary" | "planChanged"]: BaseDO[K] extends (...a: infer A) => infer R
     ? (...a: A) => Promise<Awaited<R>>
     : never;
 } & { fetch(req: Request): Promise<Response> };
 
-export type Vars = { user: User | null; via: "session" | "token" | null; sessionId?: string; tokenId?: string; policy?: TokenPolicy };
+export type Vars = { user: User | null; via: "session" | "token" | null; sessionId?: string; tokenId?: string; service?: boolean; policy?: TokenPolicy };
 export type AppContext = Context<{ Bindings: Env; Variables: Vars }>;
 
 export type BasePermission = "read" | "write" | "schema" | "automation" | "share" | "admin";
@@ -56,18 +56,20 @@ export async function accessibleBases(c: AppContext, filter: { workspaceId?: str
   const user = requireUser(c);
   const policy = c.get("policy");
   if (c.get("via") === "token" && !policy) throw new HttpError(403, "Token policy required");
-  const clauses = ["m.user_id = ?", visibleBase];
-  const args = [c.get("sessionId") ?? "", user.id];
+  const service = c.get("service");
+  const clauses = ["m.user_id = ?", service ? "m.base_id = b.id AND r.base_id IS NULL" : visibleBase];
+  clauses.push("(m.role = 'owner' OR NOT EXISTS (SELECT 1 FROM enterprise_policies e WHERE e.base_id=b.id))");
+  const args = service ? [c.get("tokenId") ?? "", Date.now(), user.id] : [c.get("sessionId") ?? "", user.id];
   for (const id of [filter.workspaceId, policy?.workspaceId]) {
     if (id !== undefined && id !== null) { clauses.push("b.workspace_id = ?"); args.push(id); }
   }
   for (const id of [filter.baseId, policy?.baseId]) {
     if (id !== undefined && id !== null) { clauses.push("b.id = ?"); args.push(id); }
   }
-  const { results } = await c.env.DB.prepare(`${membershipQuery}
+  const { results } = await c.env.DB.prepare(`${service ? serviceQuery : membershipQuery}
     SELECT b.id, b.name, b.color, b.created_at, b.workspace_id, w.name workspace, m.role, r.base_id IS NOT NULL restricted
     FROM bases b JOIN workspaces w ON w.id = b.workspace_id JOIN access_members m ON m.workspace_id = b.workspace_id
-    LEFT JOIN restricted_bases r ON r.base_id = b.id WHERE ${clauses.join(" AND ")} ORDER BY b.created_at`)
+    LEFT JOIN private_bases r ON r.base_id = b.id WHERE ${clauses.join(" AND ")} ORDER BY b.created_at`)
     .bind(...args).all<Omit<BaseRow, "restricted"> & { workspace_id: string; workspace: string; role: Role; restricted: number }>();
   return results.filter(row => can(row.role, "read")).map(row => ({ ...row, role: effectiveRole(row.role, policy) }));
 }

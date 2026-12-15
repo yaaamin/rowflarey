@@ -25,10 +25,10 @@
 .auto-tabs { display: inline-flex; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
 .auto-tabs button { border: 0; background: var(--panel); padding: 4px 12px; cursor: pointer; font-size: 13px; }
 .auto-tabs button.active { background: var(--accent-bg); color: var(--accent-ink); }
-.auto-banner { padding: 8px 16px; font-size: 13px; background: #fff7e0; border-bottom: 1px solid var(--line); }
-.auto-banner.error { background: #fdf1f1; color: var(--danger); }
+.auto-banner { padding: 8px 16px; font-size: 13px; background: var(--accent-bg); border-bottom: 1px solid var(--line); }
+.auto-banner.error { background: var(--danger-bg); color: var(--danger); }
 .auto-banner.quiet { background: var(--panel-2); color: var(--muted); }
-.auto-warn { margin: 0 0 12px; padding: 8px 10px; border-radius: 7px; background: #fff7e0; font-size: 13px; }
+.auto-warn { margin: 0 0 12px; padding: 8px 10px; border-radius: 7px; background: var(--accent-bg); font-size: 13px; }
 .flow-wrap { flex: 1; min-height: 0; display: flex; }
 .flow { flex: 1; overflow: auto; padding: 20px 16px 40px; display: flex; flex-direction: column; align-items: center; }
 .flow-list { display: flex; flex-direction: column; align-items: center; width: 100%; }

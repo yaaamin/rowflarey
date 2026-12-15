@@ -1,8 +1,8 @@
 // Expanded record: every field with its full editor, previous / next navigation and record actions.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Field, LinkValue, Row, View } from "../../shared/types";
 import { COMPUTED_TYPES } from "../../shared/types";
-import { BaseClient, primaryText, useBase } from "./client";
+import { BaseClient, primaryText, useRecords } from "./client";
 import { FieldValueEditor, formatDate } from "./editors";
 import { matchMissText, pathMore, rawValue } from "./cells";
 import { FieldIcon, Icon, Modal, Spinner } from "../ui";
@@ -12,24 +12,48 @@ import { AI_STATE_TEXT } from "../ai/aiCell";
 import { matchProblem } from "../../shared/matches";
 
 export default function RecordModal({ client, view, rowId, onClose, onNavigate, onOpenRecord }: { client: BaseClient; view: View; rowId: number; onClose: () => void; onNavigate: (id: number) => void; onOpenRecord?: (tableId: string, id: number) => void }) {
-  useBase(client);
   const tableId = view.tableId;
-  const row = client.row(tableId, rowId);
-  const ids = client.viewState(view.id)?.ids ?? [];
-  const idx = ids.indexOf(rowId);
+  useRecords(client, tableId, view.id);
+  const cached = client.row(tableId, rowId);
+  // Keep this editor mounted while reconnect replaces its cache window.
+  const last = useRef<{ tableId: string; row: Row }>();
   useEffect(() => {
-    if (!row) client.ensureRows(tableId, [rowId]);
-  }, [row, client, tableId, rowId]);
+    if (cached) last.current = { tableId, row: cached };
+  }, [cached, tableId]);
+  const row = cached ?? (last.current?.tableId === tableId && last.current.row.id === rowId && client.writable ? last.current.row : undefined);
+  const state = client.viewState(view.id);
+  const ids = state?.ids ?? [];
+  const grid = state?.grid;
+  const idx = grid ? grid.indexOf(rowId) : ids.indexOf(rowId);
+  const count = grid ? state?.total ?? ids.length : ids.length;
+  // A refresh starts at offset zero. Reload the editor's last window, but only navigate
+  // if the new snapshot still contains this exact record in a cached window.
+  const lastPosition = useRef<{ id: number; index: number }>();
+  useEffect(() => {
+    if (idx >= 0) lastPosition.current = { id: rowId, index: idx };
+    else if (grid && !grid.signal.aborted && lastPosition.current?.id === rowId && lastPosition.current.index < count) {
+      void grid.resolve([lastPosition.current.index]).catch(error => { if (!grid.signal.aborted) toastError(error); });
+    }
+  }, [idx, grid, rowId, count]);
+  const navigate = (index: number) => {
+    if (idx < 0 || index < 0 || index >= count) return;
+    if (grid) void grid.resolve([index]).then(([id]) => onNavigate(id), toastError);
+    else onNavigate(ids[index]);
+  };
+  useEffect(() => {
+    if (!cached) client.ensureRows(tableId, [rowId]);
+  }, [cached, client, tableId, rowId]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]")) return;
-      if ((e.key === "ArrowDown" || e.key === "j") && idx >= 0 && idx < ids.length - 1) onNavigate(ids[idx + 1]);
-      if ((e.key === "ArrowUp" || e.key === "k") && idx > 0) onNavigate(ids[idx - 1]);
+      const dialogs = document.querySelectorAll(".modal");
+      if (t.closest(".modal") !== dialogs[dialogs.length - 1] || t.closest("input, textarea, select, [contenteditable], [role=combobox]") || document.querySelector("[data-combobox-popup], .popover")) return;
+      if (e.key === "ArrowDown" || e.key === "j") navigate(idx + 1);
+      if (e.key === "ArrowUp" || e.key === "k") navigate(idx - 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [idx, ids, onNavigate]);
+  }, [idx, navigate]);
 
   const fields = client.orderedFields(view);
   const title = row ? primaryText(client, tableId, row) || "Unnamed record" : "Loading";
@@ -43,9 +67,9 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
       onClose={onClose}
       title={
         <div className="row record-head">
-          <button className="icon-btn" disabled={idx <= 0} onClick={() => onNavigate(ids[idx - 1])} aria-label="Previous record"><Icon name="chevron" className="flip" /></button>
-          <button className="icon-btn" disabled={idx < 0 || idx >= ids.length - 1} onClick={() => onNavigate(ids[idx + 1])} aria-label="Next record"><Icon name="chevron" /></button>
-          <span className="record-title">{title}</span>
+          <button className="icon-btn" disabled={idx <= 0} onClick={() => navigate(idx - 1)} aria-label="Previous record"><Icon name="chevron" className="flip" /></button>
+          <button className="icon-btn" disabled={idx < 0 || idx >= count - 1} onClick={() => navigate(idx + 1)} aria-label="Next record"><Icon name="chevron" /></button>
+          <span className="record-title" aria-live="polite">{title}</span>
         </div>
       }
       footer={
@@ -58,7 +82,7 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
               <button
                 className="btn btn-sm btn-danger"
                 onClick={() => {
-                  const next = ids[idx + 1] ?? ids[idx - 1];
+                  const next = idx < 0 ? undefined : grid ? grid.peek(idx + 1) ?? grid.peek(idx - 1) : ids[idx + 1] ?? ids[idx - 1];
                   client.deleteRows(tableId, [rowId]);
                   toast("Record deleted", "info", { label: "Undo", run: () => client.undo() });
                   if (next !== undefined) onNavigate(next);
@@ -77,16 +101,16 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
       ) : (
         <div className="record-fields">
           {fields.map(f => (
-            <div key={f.id} className="record-field">
-              <label className="field-label row">
+            <div key={`${tableId}:${rowId}:${f.id}`} className="record-field" role="group" aria-label={f.name}>
+              <div className="field-label row">
                 <FieldIcon type={f.type} size={13} /> {f.name}
                 {COMPUTED_TYPES.has(f.type) && f.type !== "button" && <span className="muted small">computed</span>}
                 {f.options.ai && <span className="muted small" style={{ marginLeft: 6 }}>AI</span>}
-              </label>
+              </div>
               {f.description && <div className="muted small field-help">{f.description}</div>}
               {f.type === "button" ? (
                 <div>
-                  <button className="btn btn-sm" style={{ background: f.options.color ?? "var(--chip)" }} disabled={client.buttonBusy.has(`${f.id}:${rowId}`)} onClick={() => runButtonField(client, f, rowId)}>
+                  <button className="btn btn-sm" style={{ background: f.options.color ?? "var(--chip)", color: f.options.color ? "#1d2433" : "var(--ink)" }} disabled={client.buttonBusy.has(`${f.id}:${rowId}`)} onClick={() => runButtonField(client, f, rowId)}>
                     {client.buttonBusy.has(`${f.id}:${rowId}`) ? "Running..." : f.options.label || "Run"}
                   </button>
                 </div>
@@ -100,7 +124,7 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
                     readOnly={!client.writable}
                     compact
                     ctx={ctx}
-                    onChange={(v, opts) => client.updateCells(tableId, [{ id: rowId, cells: { [f.id]: v } }], { typecast: opts?.typecast })}
+                    onChange={(v, opts) => client.updateCells(tableId, [{ id: rowId, revision: row.revision, cells: { [f.id]: v } }], { typecast: opts?.typecast })}
                   />
                   {f.options.match && <MatchValues client={client} field={f} row={row} onOpen={onOpenRecord} />}
                 </>

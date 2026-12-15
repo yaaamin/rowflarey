@@ -16,11 +16,11 @@ import { checkRevision, migrateHistory, RecordConflict, RecordHistory, revisionC
 import { hopsTo, nodeKey, planOf, Reach, REACH_LIMITS, type PathPlan, type ReachLimits } from "./reach";
 import { COLORS, COMPUTED_TYPES, groupsByDay, isDateField, isNumberField } from "../../shared/types";
 import { coerceCell, displayCell, formulaValue, type CoerceContext } from "../../shared/cells";
-import { compileFormula, evaluate, FormulaError, type Compiled, type FieldRef, type Value } from "../../shared/formula";
+import { compileFormula, evaluate, FormulaError, truthy, type Compiled, type FieldRef, type Value } from "../../shared/formula";
 import { aggregate } from "../../shared/rollup";
 import { isSafeId, newChoiceId, newDashboardId, newFieldId, newTableId, newViewId, newWidgetId } from "../../shared/ids";
 import { checkWidget, defaultSize, MAX_WIDGETS, SOURCE_KEYS, type LayoutItemInput, type WidgetInput, type WidgetPatch } from "../../shared/widgets";
-import { filterSql, foldSql, foldText, orderSql, rangeSql, searchSql, sortExpr, valueExpr, type DateRange, type FilterContext } from "./query";
+import { filterSql, foldSql, foldText, orderTerms, seekSql, type OrderTerm, rangeSql, searchSql, sortExpr, valueExpr, type DateRange, type FilterContext } from "./query";
 import type { ButtonInfo } from "../../shared/automations";
 import { Aggregator, OTHER_KEY, validateAggregate, type AggregateInput, type AggregateResult, type GroupKey } from "./aggregate";
 import type { LimitInfo } from "../hosting";
@@ -94,17 +94,26 @@ export interface QueryInput {
   groupFieldId?: string;
   /** Minutes from UTC of the viewer: grid groups of values with a time are that viewer's days. */
   dayOffset?: number;
-  /** Return at most this many ids when the view is in manual order (fast first paint); `total` has the full count. */
+  /** ID window size, independent of the hydrated row limit. */
   idsLimit?: number;
+  offset?: number;
+  cursor?: string;
+  count?: "defer" | "only";
+  grid?: boolean;
+  snapshot?: number;
 }
 
 export interface QueryResult {
+  snapshot?: number;
+  outline?: { keys: (string | null)[]; count: number }[];
   ids: number[];
   rows: Row[];
   groups?: (string | null)[];
   /** Per id, the stored value of each group level as text (JSON for arrays), null when empty. */
   groupKeys?: (string | null)[][];
-  total: number;
+  total?: number;
+  countPending?: boolean;
+  nextCursor?: string;
   partial?: boolean;
 }
 
@@ -294,6 +303,8 @@ export class BaseStore {
   }
 
   invalidate() {
+    this.anchors.clear();
+    this.anchorChars = 0;
     this.cache = undefined;
     this.clearAggCache();
   }
@@ -464,7 +475,7 @@ export class BaseStore {
     return !!this.one("SELECT 1 FROM _jobs WHERE kind <> 'airtable' LIMIT 1");
   }
 
-  bulkSelection({ tableId, filters, cells }: BulkRequest) {
+  bulkSelection({ tableId, filters, cells, selection }: BulkRequest) {
     if (this.hasJobs()) throw new UserError("Wait for background computations before selecting records");
     if (this.one("SELECT 1 FROM _bulk_jobs WHERE status='queued' LIMIT 1 OFFSET 3")) throw new UserError("At most four bulk updates can run in a base");
     const { phys } = this.table(tableId);
@@ -474,8 +485,19 @@ export class BaseStore {
     const ctx = this.filterCtx();
     // Ordinary queries ignore unfinished filters. A bulk write must never widen its selection.
     const parts = filters.conditions.map(c => filterSql({ conjunction: "and", conditions: [c] }, fields, ctx));
-    if (!parts.length || parts.some(p => !p)) throw new UserError("Complete every filter before updating records");
-    return { phys, where: { sql: parts.map(p => p!.sql).join(filters.conjunction === "or" ? " OR " : " AND "), params: parts.flatMap(p => p!.params) } };
+    if ((!selection && !parts.length) || parts.some(p => !p)) throw new UserError("Complete every filter before updating records");
+    if (selection && selection.snapshot !== this.history.head) throw new UserError("Records changed. Select the query again.");
+    const { where, params } = this.queryPlan(tableId, { filters, search: selection?.search });
+    if (selection?.exclude.length) {
+      where.push("id NOT IN (SELECT value FROM json_each(?))");
+      params.push(JSON.stringify(selection.exclude));
+    }
+    return {
+      phys, where: { sql: where.length ? where.join(" AND ") : "1", params },
+      checkCount(total: number) {
+        if (selection && selection.expected !== total) throw new UserError("The selection changed. Refresh and select the query again.");
+      },
+    };
   }
 
   setMembers(members: Member[]) {
@@ -550,12 +572,16 @@ export class BaseStore {
     return this.getRows(tableId, [id])[0];
   }
 
-  query(tableId: string, q: QueryInput): QueryResult {
+  private readonly anchors = new Map<string, { key: string; id: number; position: number }>();
+  private anchorChars = 0;
+
+  private queryPlan(tableId: string, q: QueryInput) {
     const t = this.table(tableId);
     const fields = this.fieldMap(tableId);
     let filters = q.filters, sorts = q.sorts, groupFieldId = q.groupFieldId, levels = q.groupLevels;
     if (q.viewId) {
       const v = this.view(q.viewId);
+      if (v.tableId !== tableId) throw new UserError("View belongs to another table");
       filters = filters ?? v.config.filters;
       sorts = sorts ?? v.config.sorts;
       if (v.type === "kanban") groupFieldId = groupFieldId ?? v.config.groupFieldId;
@@ -584,29 +610,90 @@ export class BaseStore {
     // Group levels sort by display order, then by the raw key, so rows sharing a key are always consecutive.
     const offset = Number.isInteger(q.dayOffset) && Math.abs(q.dayOffset!) <= 1440 ? q.dayOffset! : 0;
     const keyExpr = (f: Field) => groupKeyExpr(f, offset);
-    const lv = groupLevels.map(l => {
-      const f = fields.get(l.fieldId)!;
-      const dir = l.dir === "desc" ? "DESC" : "ASC";
-      if (groupsByDay(f) || f.type === "checkbox") return { sql: `(${keyExpr(f)}) IS NULL, ${keyExpr(f)} ${dir}`, params: [] };
-      const p = sortExpr(f);
-      return { sql: `(${p.sql}) IS NULL, ${p.sql} ${dir}, ${valueExpr(f)} ${dir}`, params: [...p.params, ...p.params] };
-    });
-    const rest = orderSql(sorts, fields);
-    const o = { sql: [...lv.map(p => p.sql), rest.sql].join(", "), params: [...lv.flatMap(p => p.params), ...rest.params] };
+    const terms: OrderTerm[] = [];
+    for (const level of groupLevels) {
+      const field = fields.get(level.fieldId)!;
+      const desc = level.dir === "desc";
+      const simple = groupsByDay(field) || field.type === "checkbox";
+      const expr = simple ? keyExpr(field) : sortExpr(field).sql;
+      terms.push({ expr: `(${expr}) IS NULL` }, { expr, desc });
+      if (!simple) terms.push({ expr: valueExpr(field), desc });
+    }
+    const groupOrder = terms.map(t => `${t.expr}${t.desc ? " DESC" : ""}`).join(", ");
+    terms.push(...orderTerms(sorts, fields));
+    const order = terms.map(t => `${t.expr}${t.desc ? " DESC" : ""}`).join(", ");
     const group = groupFieldId && fields.has(groupFieldId) && isSafeId(groupFieldId) ? `, json_extract(data, '$.${groupFieldId}') g` : "";
     const keyCols = groupLevels.map((l, i) => `, ${keyExpr(fields.get(l.fieldId)!)} k${i}`).join("");
-    const limit = Math.max(0, Math.min(q.limit ?? 200, 2000));
-    if (q.idsLimit && !where.length && !group && !keyCols && o.sql === "ord") {
-      // Manual order with no filter: walk the ord index for the first page only.
-      const ids = this.all<{ id: number }>(`SELECT id FROM ${t.phys} ORDER BY ord LIMIT ?`, q.idsLimit).map(r => r.id);
-      const total = ids.length < q.idsLimit ? ids.length : this.rowCount(tableId);
-      return { ids, rows: this.getRows(tableId, ids.slice(0, limit)), total, partial: ids.length < total };
+    return { phys: t.phys, where, params, terms, order, group, keyCols, groupLevels, groupOrder };
+  }
+
+  query(tableId: string, q: QueryInput, authority = "internal"): QueryResult {
+    const { limit = 200, idsLimit = limit || 2000, offset = 0, cursor, count, grid, snapshot, ...spec } = q;
+    if (![offset, limit, idsLimit].every(n => Number.isSafeInteger(n) && n >= 0) || !idsLimit ||
+      (cursor !== undefined && (typeof cursor !== "string" || !cursor || offset)) ||
+      (count !== undefined && count !== "defer" && count !== "only")) {
+      throw new UserError("Invalid query window");
     }
-    const sql = `SELECT id${group}${keyCols} FROM ${t.phys} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${o.sql}`;
-    const res = this.all<Record<string, SqlStorageValue>>(sql, ...params, ...o.params);
+    const size = Math.min(idsLimit, 2000);
+    const { phys, where, params, terms, order, group, keyCols, groupLevels, groupOrder } = this.queryPlan(tableId, spec);
+    const key = stableJson([authority, tableId, this.history.head, spec]);
+    let anchor = cursor ? this.anchors.get(cursor) : undefined;
+    if ((cursor && anchor?.key !== key) || (snapshot !== undefined && snapshot !== this.history.head)) {
+      const e = new UserError("Query changed. Refresh the view.");
+      e.status = 409;
+      throw e;
+    }
+    const position = anchor?.position ?? offset;
+    const condition = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+    const exact = () => this.one<{ n: number }>(`SELECT count(*) n FROM ${phys}${condition}`, ...params)!.n;
+    if (count === "only") return { ids: [], rows: [], total: exact() };
+    // A jump can reuse a nearby page boundary. A cold jump still uses SQL OFFSET.
+    if (!anchor && offset) {
+      for (const a of this.anchors.values()) {
+        if (a.key === key && a.position <= offset && a.position > (anchor?.position ?? 0)) anchor = a;
+      }
+    }
+    const seek = anchor ? seekSql(phys, terms) : undefined;
+    const predicate = seek ? ` WHERE ${[seek.after, ...where].join(" AND ")}` : condition;
+    const sql = `${seek?.prefix ?? ""}SELECT id${group}${keyCols} FROM ${phys}${predicate} ORDER BY ${order} LIMIT ? OFFSET ?`;
+    const res = this.all(sql, ...(anchor ? [anchor.id] : []), ...params, size + 1, position - (anchor?.position ?? 0));
+    const more = res.length > size;
+    if (more) res.pop();
     const ids = res.map(r => r.id as number);
-    const out: QueryResult = { ids, rows: this.getRows(tableId, ids.slice(0, limit)), total: ids.length };
+    const out: QueryResult = { ids, rows: this.getRows(tableId, ids.slice(0, limit)), partial: more };
+    if (!more && (ids.length || !position)) out.total = position + ids.length;
+    else if (count === "defer") out.countPending = true;
+    else out.total = exact();
+    if (more) {
+      out.nextCursor = crypto.randomUUID();
+      // Limit retained filter text as well as the number of page boundaries.
+      if (key.length > 1_000_000) throw new UserError("Query too large to page");
+      this.anchors.set(out.nextCursor, { key, id: ids[ids.length - 1], position: position + size });
+      this.anchorChars += key.length;
+      while (this.anchors.size > 512 || this.anchorChars > 1_000_000) {
+        const [token, oldest] = this.anchors.entries().next().value!;
+        this.anchorChars -= oldest.key.length;
+        this.anchors.delete(token);
+      }
+    }
     const text = (v: SqlStorageValue | undefined) => (v === undefined || v === null ? null : String(v));
+    if (grid === true) {
+      out.snapshot = this.history.head;
+      if (groupLevels.length && snapshot === undefined) {
+        const columns = groupLevels.map((_, i) => `k${i}`);
+        const groups = this.sql.exec(`SELECT count(*) n${keyCols} FROM ${phys}${condition} GROUP BY ${columns.join(",")} ORDER BY ${groupOrder} LIMIT 10001`, ...params as SqlStorageValue[]);
+        out.outline = [];
+        let chars = 0;
+        for (const row of groups) {
+          const keys = columns.map(k => text(row[k]));
+          chars += JSON.stringify(keys).length;
+          if (out.outline.length >= 10000 || chars > 1000000) throw new UserError("Too many groups. Filter the view or group by fewer values.");
+          out.outline.push({ keys, count: Number(row.n) });
+        }
+        out.total = out.outline.reduce((n, g) => n + g.count, 0);
+        delete out.countPending;
+      }
+    }
     if (group) out.groups = res.map(r => text(r.g));
     if (groupLevels.length) out.groupKeys = res.map(r => groupLevels.map((_, i) => text(r[`k${i}`])));
     return out;
@@ -625,10 +712,61 @@ export class BaseStore {
     return { ...r, endFieldId: end && isDateField(end) ? end.id : undefined, durationFieldId: dur && isNumberField(dur) ? dur.id : undefined };
   }
 
-  /** Ids of the records an aggregate covers: the view, extra filters, search and date range, in view order. */
-  private aggIds(tableId: string, input: AggregateInput): number[] {
+  // Internal exact operations consume one SQLite cursor, not a sequence of re-sorted pages.
+  private scan(tableId: string, q: QueryInput, columns: "id" | "*") {
+    const { phys, where, params, order } = this.queryPlan(tableId, q);
+    const condition = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+    return this.sql.exec(`SELECT ${columns} FROM ${phys}${condition} ORDER BY ${order}`, ...params as SqlStorageValue[]);
+  }
+
+  private *scanRows(tableId: string, q: QueryInput, batch: number, paths: boolean) {
+    let ids: number[] = [];
+    for (const rec of this.scan(tableId, q, "id")) {
+      ids.push(Number(rec.id));
+      if (ids.length >= batch) {
+        yield this.getRows(tableId, ids, { paths });
+        ids = [];
+      }
+    }
+    if (ids.length) yield this.getRows(tableId, ids, { paths });
+  }
+
+  formulaPage(tableId: string, q: QueryInput, formula: string, names: [string, string][]): QueryResult {
+    const fields = this.fieldMap(tableId);
+    let compiled: Compiled;
+    try {
+      // Path cells can be truncated, so a formula cannot safely use them.
+      compiled = compileFormula(formula, [...fields.values()].filter(f => f.type !== "pathLookup").map(({ id, name }) => ({ id, name })));
+    } catch (e) {
+      throw unprocessable(e instanceof FormulaError ? `Invalid filterByFormula: ${e.message}` : "Invalid filterByFormula");
+    }
+    const members = new Map(names);
+    const userName = (id: string) => members.get(id) ?? id;
+    const now = new Date();
+    const limit = Math.min(q.limit ?? 100, 200);
+    const offset = q.offset ?? 0;
+    const ids: number[] = [];
+    let matched = 0;
+    for (const raw of this.scan(tableId, q, "*")) {
+      const r = this.parseRec(raw);
+      const value = evaluate(compiled.ast, {
+        get: id => {
+          const f = fields.get(id);
+          return f ? formulaValue(f, this.cellRaw(f, r), { userName }) : null;
+        },
+        recordId: r.id, createdTime: new Date(r.created_at).toISOString(), modifiedTime: new Date(r.updated_at).toISOString(), now,
+      });
+      if (!truthy(value) || value === "#ERROR!") continue;
+      if (matched++ < offset) continue;
+      if (ids.length < limit) ids.push(r.id);
+      else if (q.count === "defer") return { ids, rows: this.getRows(tableId, ids), partial: true, countPending: true };
+    }
+    return { ids, rows: this.getRows(tableId, ids), total: matched, partial: matched > offset + limit };
+  }
+
+  private aggRows(tableId: string, input: AggregateInput) {
     const range = input.range ? { startFieldId: input.range.fieldId, from: input.range.from, to: input.range.to } : undefined;
-    return this.query(tableId, { viewId: input.viewId, extraFilters: input.filters, search: input.search, range, limit: 0 }).ids;
+    return this.scanRows(tableId, { viewId: input.viewId, extraFilters: input.filters, search: input.search, range }, 1000, false);
   }
 
   aggregate(tableId: string, input: AggregateInput): AggregateResult {
@@ -643,9 +781,8 @@ export class BaseStore {
       this.aggCache.set(key, hit);
       return hit;
     }
-    const ids = this.aggIds(tableId, input);
     const agg = new Aggregator(fields, input, (f, r) => this.rawFromRow(f, r), this.userName);
-    for (let i = 0; i < ids.length; i += 1000) agg.add(this.getRows(tableId, ids.slice(i, i + 1000), { paths: false }));
+    for (const rows of this.aggRows(tableId, input)) agg.add(rows);
     const result = agg.result();
     this.aggCache.set(key, result);
     if (this.aggCache.size > AGG_CACHE_SIZE) this.aggCache.delete(this.aggCache.keys().next().value!);
@@ -663,10 +800,9 @@ export class BaseStore {
     const kept = other ? new Set(this.aggregate(tableId, input).groups.filter(g => g.key[0] !== OTHER_KEY).map(g => JSON.stringify(g.key))) : null;
     const want = JSON.stringify(key);
     const agg = new Aggregator(fields, input, (f, r) => this.rawFromRow(f, r), this.userName);
-    const ids = this.aggIds(tableId, input);
     const out: number[] = [];
-    for (let i = 0; i < ids.length; i += 1000) {
-      for (const r of this.getRows(tableId, ids.slice(i, i + 1000), { paths: false })) {
+    for (const rows of this.aggRows(tableId, input)) {
+      for (const r of rows) {
         const keys = agg.keysOf(r).map(k => JSON.stringify(k));
         if (!(kept ? keys.some(k => !kept.has(k)) : keys.includes(want))) continue;
         if (out.length === max) return { ids: out, truncated: true };
@@ -908,10 +1044,9 @@ export class BaseStore {
   sharedPage(viewId: string, opts: { search?: string; offset?: number; limit?: number } = {}): SharedViewPage {
     const view = this.view(viewId);
     const fields = this.sharedFields(view);
-    const ids = this.query(view.tableId, { viewId, search: opts.search, searchFieldIds: fields.map(f => f.id), limit: 0 }).ids;
     const offset = Math.max(0, Math.floor(opts.offset ?? 0));
     const limit = Math.max(1, Math.min(Math.floor(opts.limit ?? 100), 500));
-    const rows = this.getRows(view.tableId, ids.slice(offset, offset + limit));
+    const { rows, total } = this.query(view.tableId, { viewId, search: opts.search, searchFieldIds: fields.map(f => f.id), offset, limit });
     const users = new Set<string>();
     const out = rows.map(r => {
       const cells: Record<string, unknown> = {};
@@ -935,7 +1070,7 @@ export class BaseStore {
       fields: shown,
       rows: out,
       users: [...users].map(id => ({ id, name: this.userName(id) === id ? "Unknown" : this.userName(id) })),
-      total: ids.length,
+      total: total!,
     };
   }
 
@@ -951,13 +1086,12 @@ export class BaseStore {
     });
     if (!has) return false;
     // The record must still pass the view's filters.
-    return this.query(view.tableId, { viewId, limit: 0 }).ids.includes(rowId);
+    return this.matchRows(view.tableId, view.config.filters, [rowId]).length > 0;
   }
 
   /** Rows with every field, in view order, used by CSV / JSON export and the public API. */
   *iterateRows(tableId: string, viewId?: string, batch = 1000): Generator<Row[]> {
-    const ids = this.query(tableId, { viewId, limit: 0 }).ids;
-    for (let i = 0; i < ids.length; i += batch) yield this.getRows(tableId, ids.slice(i, i + batch));
+    yield* this.scanRows(tableId, { viewId }, batch, true);
   }
 
   exportCsv(tableId: string, viewId?: string): string {

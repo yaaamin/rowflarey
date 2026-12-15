@@ -14,6 +14,20 @@ These are provisional goals, not benchmark results. Keep the current 125,000 rec
 
 Measure durations at the 95th percentile. Measure network operations at the client, local feedback through the first painted update, and remote delivery through the receiving client's paint. Report server time separately. Report peak memory and dropped frames separately from latency.
 
+## Typed projection experiment
+
+Keep one Durable Object per base and the current JSON storage plan. Do not enable a production projection or raise the 125,000 record scope. The [historical measurements](architecture.md) report that expression indexes tripled rows written and recomputation time. They did not measure a separate typed projection. Single-object performance at the targets above remains unverified.
+
+`src/worker/bench.ts` compares two plans for the first 100 IDs plus one lookahead. Both filter on `Score >= 200`, order by descending score and break ties by `ord, id`. The baseline extracts the score from each JSON row. The alternative stores one extra row and one index entry per task. It needs maintenance on score changes, moves, inserts and deletes. The experiment measures score edits only. It does not add writes to production bases.
+
+Use two fresh, isolated benchmark bases per size. Supply `x-bench-token` on every request. Never enable benchmark access on a production deployment.
+
+1. For `base=json50` and `base=typed50`, repeat `/api/_bench/seed?base=json50&n=1000&offset=0&nprojects=2000` with the appropriate base name. Increase `offset` by 1,000 each time until each base has 50,000 tasks. Use identical batch boundaries. Repeat with new names for the other sizes.
+2. Call `/api/_bench/projection?base=typed50` once after seeding. Record `after` minus `before` in bytes and `rowsCopied`. Use a fresh base after a failed build. The benchmark does not maintain the projection outside `edit_typed`.
+3. Compare `/api/_bench/time?base=json50&name=window_json&trials=20&reps=1` with the same call for `typed50` and `window_typed`. Require identical ordered IDs. Record `rowsRead` and the 95th percentile of `op_ms`. Report `noop_ms` separately.
+4. Repeat with `edit_json` and `edit_typed` on their respective bases and the same `salt`. Record `extraRowsWritten`, database bytes and latency. Repeat the read comparison after the edits. Use runtime CPU metrics or a workerd CPU profile for each operation. The HTTP timer measures elapsed time, not CPU.
+5. Record the results in [issue 08](../.scratch/modernization/issues/08-windows.md) per runtime. Include any failed sizes. No projection measurements have been recorded yet. This comparison alone does not qualify a higher capacity.
+
 ## Qualification procedure
 
 1. Compare 50,000, 125,000 and 1 million records in a single base. Include a single large table and a linked multi-table dataset. Document field counts, payload sizes, link density, formula fan-out and saved indexes.

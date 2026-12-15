@@ -62,7 +62,7 @@ function ScreenOutlet() {
 
 const rootRoute = createRootRoute({
   component: () => <><ScreenOutlet /><Toasts /></>,
-  notFoundComponent: Home,
+  notFoundComponent: () => <Home />,
 });
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", validateSearch: settingsSearch, component: HomeRoute });
 function HomeRoute() { return <Home workspaceId={homeRoute.useSearch().ws} />; }

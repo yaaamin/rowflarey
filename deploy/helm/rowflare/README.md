@@ -57,7 +57,7 @@ All settings Rowflare reads are listed in [docs/self-hosting.md](https://github.
 
 ## Backups
 
-Everything is on the `/data` volume. Snapshot the PVC with your storage provider's tools, or scale the deployment to 0 and copy the volume.
+The `/data` volume includes local attachments. Back up [external S3 storage](../../../docs/self-hosting.md#external-attachment-storage) separately if configured. Snapshot the PVC with your storage provider's tools, or scale the deployment to 0 and copy the volume.
 
 ## Upgrading
 

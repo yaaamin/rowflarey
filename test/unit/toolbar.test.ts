@@ -8,10 +8,11 @@ import type { View } from "../../src/shared/types";
 
 const view: View = { id: "v", tableId: "t", name: "Grid", type: "grid", config: {}, ord: "a" };
 const client = {
-  baseId: "b", writable: true,
+  baseId: "b", writable: true, canEditSchema: true, info: { me: { id: "u" } },
+  viewChannel: () => ({ subscribe: () => () => {}, snapshot: () => 0 }),
   viewState: () => ({ total: 0, ids: [] }),
   table: () => ({ name: "Table", primaryFieldId: "name" }),
-  orderedFields: () => [], fields: () => [], updateViewConfig: vi.fn(),
+  orderedFields: () => [], fields: () => [{ id: "name", type: "text", name: "Name", options: {} }], updateViewConfig: vi.fn(),
 } as unknown as BaseClient;
 let container: HTMLDivElement;
 let root: Root;
@@ -19,6 +20,8 @@ let onAddRecord: ReturnType<typeof vi.fn<() => void>>;
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  localStorage.clear();
+  vi.mocked(client.updateViewConfig).mockClear();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -49,7 +52,7 @@ it("switches toolbar panels with one click, even when another panel is open", as
   expect(panel()?.textContent).toContain("Records are in manual order.");
   await click("Group");
   expect(panel()?.textContent).toContain("Group records by up to 3 fields.");
-  await click("Row height");
+  await click("Row height on this device");
   expect(panel()?.textContent).toContain("Short");
   await click("Hide fields");
   expect(panel()?.querySelector('input[placeholder="Find a field"]')).not.toBeNull();
@@ -66,6 +69,41 @@ it("toggles the active panel and dismisses on Escape or an outside click", async
   await click("Sort");
   await act(async () => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
   expect(panel()).toBeNull();
+});
+
+async function choose(label: string) {
+  const button = [...panel()!.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+}
+
+it("keeps row height local to this user and view", async () => {
+  await click("Row height on this device");
+  await choose("Tall");
+  expect(localStorage.getItem("rf:display:u:b:v:height")).toBe("tall");
+  expect(client.updateViewConfig).not.toHaveBeenCalled();
+});
+
+it("discards a filter draft on Escape and returns focus to the toolbar", async () => {
+  await click("Filter");
+  await choose("Add condition");
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(panel()).toBeNull();
+  expect(document.activeElement?.textContent?.trim()).toBe("Filter");
+  expect(client.updateViewConfig).not.toHaveBeenCalled();
+});
+
+it("discards canceled sorts and writes only after explicit save", async () => {
+  await click("Sort");
+  await choose("Add sort");
+  await choose("Cancel");
+  expect(client.updateViewConfig).not.toHaveBeenCalled();
+  await click("Sort");
+  expect(panel()?.textContent).toContain("manual order");
+  await choose("Add sort");
+  await choose("Save to shared view");
+  expect(client.updateViewConfig).toHaveBeenCalledTimes(1);
+  expect(client.updateViewConfig).toHaveBeenCalledWith("v", { sorts: [{ fieldId: "name", dir: "asc" }] });
 });
 
 it("runs the Record action with a single click while a panel is open", async () => {

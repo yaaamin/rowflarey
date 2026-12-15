@@ -12,6 +12,12 @@ export const membershipQuery = `WITH grants AS (
   UNION ALL SELECT workspace_id, user_id, role FROM grants
 )`;
 
+// Recheck credential replacement, revocation and expiry at the resource boundary.
+export const serviceQuery = `WITH access_members AS (
+  SELECT workspace_id, base_id, id user_id, CASE level WHEN 'write' THEN 'editor' ELSE 'viewer' END role
+  FROM service_accounts WHERE credential_id = ? AND revoked_at IS NULL AND expires_at > ?
+)`;
+
 export async function listWorkspaces(env: Env, userId: string, sessionId = "", policy?: TokenPolicy) {
   const { results } = await env.DB.prepare(
     `${membershipQuery} SELECT w.id, w.name, m.role FROM access_members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.created_at`,

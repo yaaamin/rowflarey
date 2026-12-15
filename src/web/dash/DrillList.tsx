@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Field, Row } from "../../shared/types";
 import { displayCell } from "../../shared/cells";
 import type { AggregateInput, GroupKey } from "../../worker/base/aggregate";
-import { useBase, type BaseClient } from "../base/client";
+import { useRecords, type BaseClient } from "../base/client";
 import { Modal, Spinner } from "../ui";
 
 export interface Drill {
@@ -16,7 +16,7 @@ export interface Drill {
 const rawOf = (f: Field, r: Row) => (f.type === "createdTime" ? r.createdAt : f.type === "modifiedTime" ? r.updatedAt : f.type === "autonumber" ? r.id : r.cells[f.id]);
 
 export function DrillList({ client, drill, onClose, onOpen }: { client: BaseClient; drill: Drill; onClose: () => void; onOpen: (tableId: string, id: number) => void }) {
-  useBase(client);
+  useRecords(client, drill.tableId);
   const [st, setSt] = useState<{ ids?: number[]; truncated?: boolean; error?: string }>({});
   useEffect(() => {
     client

@@ -20,6 +20,7 @@ export interface RunOutcome {
 }
 
 export interface ExecutorDeps {
+  authorize?: () => Promise<boolean>;
   store: BaseStore;
   net: Net;
   /** Origin plus /base/<id>. */
@@ -108,7 +109,7 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
   const logs: StepLog[] = [];
   const results: MutationResult[] = [];
   const env = templateEnv(store);
-  const actor = { userId: `auto:${run.automationId}`, name: `Automation: ${name}` };
+  const actor = { userId: run.executionIdentity ?? `auto:${run.automationId}`, name: `Automation: ${name}` };
   const writeCtx = { chain: run.chain, silent: run.test };
   const tr = run.trigger;
 
@@ -178,7 +179,7 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
         };
         setInput({ conditions: conditions?.conditions ?? [], limit: st.limit });
         // A condition whose template came out empty would be ignored by the filter and match every record.
-        const ids = blank ? [] : store.query(st.tableId, { filters: conditions, sorts: st.sort, limit: 0 }).ids.slice(0, st.limit);
+        const ids = blank ? [] : store.query(st.tableId, { filters: conditions, sorts: st.sort, limit: 0, idsLimit: st.limit, count: "defer" }).ids;
         return { records: { tableId: st.tableId, ids }, count: ids.length };
       }
       case "http": {
@@ -251,6 +252,7 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
       let out = prev?.output;
       if (prev) logs.push(prev);
       else {
+        if (d.authorize && !await d.authorize()) return new StepError("Automation identity is not authorized");
         if (store.computing()) return paused;
         if (d.now() > deadline) return new StepError(`The run took longer than ${limit / 1000} seconds`);
         const t0 = d.now();

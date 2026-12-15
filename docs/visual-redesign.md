@@ -22,3 +22,15 @@ Start with a 4px spacing scale, text sizes of 12, 14 and 16px for metadata, cont
 Separate workspace navigation, base navigation and instance administration. Keep records, views and tables easy to reach while editing. Preserve shareable URLs for records and views. Provide a record-oriented mobile layout and accessible record detail alternative to canvas editing. Keep density, theme, sidebar state and favorites personal. Save shared filters and sorting only through explicit view operations.
 
 Apply the accepted patterns to administration, grid editors, forms, other views, dashboards and settings as each area changes. Compare before and after screenshots and repeat core workflows in each change. The independent product name, logo and final palette remain open until visual review.
+
+## Workflow review
+
+`src/web/styles.css` defines the shared workspace colors and focus styles. The grid and dashboard charts read the same colors for canvas rendering. Account settings offer system, light and dark themes. Anonymous forms and shared pages follow the system theme.
+
+`src/web/preferences.ts` stores the theme by account, favorites and desktop sidebar state by account and base, and row height by account, base and view. These choices stay in the browser. Existing shared row heights remain the default until a user chooses a personal height. Opening a narrow sidebar does not change the desktop preference. Favorites sort first without changing the default view.
+
+Filter and sort panels hold drafts. Cancel, Escape and outside clicks discard the draft. Creators can save to the shared view. Users without schema access can apply changes to the current client without saving them. Grid header commands identify shared changes directly.
+
+At 600 CSS pixels or less, grids open in a flat record list. The list shows 20 records per page in query order, including rows in collapsed groups. Switch off "Record list" to use the canvas, group controls and bulk selection. Opening a record or navigating between records updates the `record` search parameter. Closing the record clears it. Linked records and dashboard overlays do not replace the underlying view URL.
+
+Capture the same fixtures before and after the rollout at 390, 768 and 1440 CSS pixels. Use both themes and record the browser, zoom and any accessibility gaps. The [issue 11 checklist](../.scratch/modernization/issues/11-visual-rollout.md) lists workflows. Screenshots and design approval are pending.

@@ -5,7 +5,7 @@ import type { Field, View } from "../../shared/types";
 import { COLORS } from "../../shared/types";
 import { toastError } from "../toast";
 import { Button, Empty, Icon, Menu, Spinner, type MenuItem } from "../ui";
-import { type BaseClient, useBase } from "./client";
+import { type BaseClient, useRecords } from "./client";
 import { CardSettings, RecordCard, cardFields, coverField } from "./cards";
 import { Chip } from "./editors";
 import "./views.css";
@@ -22,7 +22,7 @@ interface Column {
 
 
 export default function KanbanView({ client, view: viewProp, search, onExpand }: { client: BaseClient; view: View; search: string; onExpand: (rowId: number) => void }) {
-  useBase(client);
+  useRecords(client, viewProp.tableId, viewProp.id);
   const view = client.view(viewProp.id) ?? viewProp;
   const tableId = view.tableId;
   const st = client.viewState(view.id);
@@ -51,7 +51,7 @@ export default function KanbanView({ client, view: viewProp, search, onExpand }:
           {valid && (
             <>
               Grouped by <strong>{groupField!.name}</strong>
-              {st && !st.loading && <> · {st.ids.length} {st.ids.length === 1 ? "record" : "records"}</>}
+              {st && !st.loading && <> · {st.ids.length} {st.nextCursor ? "loaded" : st.ids.length === 1 ? "record" : "records"}</>}
             </>
           )}
           {st?.loading && <Spinner size={14} />}
@@ -170,7 +170,7 @@ function Board({ client, view, groupField, onExpand }: { client: BaseClient; vie
   const visibleIds = columns.flatMap(shown);
   useEffect(() => {
     client.ensureRows(tableId, visibleIds);
-  });
+  }, [client, tableId, visibleIds.join(",")]);
 
   const fieldsOnCards = cardFields(client, view, [groupField.id]);
   const cover = coverField(client, view);

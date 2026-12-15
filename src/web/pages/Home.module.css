@@ -1,43 +1,4 @@
-.page, .popup, body:has(.page) :global(.modal) {
-  --canvas: #f8f9fb;
-  --panel: #fff;
-  --panel-2: #f1f3f6;
-  --ink: #1d2433;
-  --ink-2: #475469;
-  --muted: #606c80;
-  --line: #dfe3ea;
-  --line-2: #c5ccd7;
-  --chip: #e9edf3;
-  --focus: #235fcd;
-  --selection: #e5edff;
-  --space: 4px;
-  --control: 36px;
-  color: var(--ink);
-}
-
-@media (prefers-color-scheme: dark) {
-  .page, .popup, body:has(.page) :global(.modal) {
-    color-scheme: dark;
-    --canvas: #13161d;
-    --panel: #1c2029;
-    --panel-2: #282e3b;
-    --ink: #f4f6fc;
-    --ink-2: #d2d9e6;
-    --muted: #adb8cb;
-    --line: #343d4e;
-    --line-2: #525e74;
-    --chip: #2c3546;
-    --focus: #99bcff;
-    --selection: #283f67;
-    --danger: #ff9797;
-    --accent-bg: #40261d;
-    --accent-line: #8b5038;
-  }
-  .page a:not(.brand, .open, :global(.btn)) { color: #ffac89; }
-  .page :global(.banner.warn) { background: #421f28; border-color: #854357; }
-}
-
-.page { min-height: 100%; background: var(--canvas); }
+.page { min-height: 100%; background: var(--bg); }
 .page :focus-visible, .popup :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .bar, .brand, .switcher, .account, .toolbar, .heading, .actions, .search, .open, .options { display: flex; align-items: center; }
 .bar {

@@ -10,10 +10,16 @@ export const bulkRequest = z.object({
     conditions: z.array(z.object({
       fieldId: z.string(), op: z.enum(["eq", "neq", "contains", "ncontains", "empty", "notempty", "gt", "gte", "lt", "lte", "anyOf", "noneOf", "allOf"]),
       value: z.unknown().optional(),
-    })).min(1).max(20),
+    })).max(20),
   }),
+  selection: z.object({
+    snapshot: z.number().int().nonnegative(),
+    expected: z.number().int().nonnegative(),
+    search: z.string().max(4096),
+    exclude: z.array(z.number().int().positive()).max(2000),
+  }).strict().optional(),
   cells: z.record(z.string(), z.unknown()),
-}).strict();
+}).strict().refine(r => !!r.selection || r.filters.conditions.length > 0);
 export type BulkRequest = z.infer<typeof bulkRequest>;
 export interface BulkStatus {
   id: number;
@@ -69,12 +75,13 @@ export class BaseJobs {
         if (previous.request !== encoded) return null;
         return this.status(actor.userId, previous.id)!;
       }
-      const { phys, where } = s.bulkSelection(request);
+      const { phys, where, checkCount } = s.bulkSelection(request);
       const id = s.one<{ id: number }>(`INSERT INTO _bulk_jobs(principal,actor,session,request_key,request,schema_version)
         VALUES (?,?,?,?,?,?) RETURNING id`, actor.userId, JSON.stringify(actor), session, request.requestId, encoded, s.meta("version"))!.id;
       s.sql.exec(`INSERT INTO _bulk_rows SELECT ?,id,revision FROM ${phys} WHERE ${where.sql}`,
         id, ...(where.params as SqlStorageValue[]));
       const total = s.one<{ n: number }>("SELECT count(*) AS n FROM _bulk_rows WHERE job=?", id)!.n;
+      checkCount(total);
       s.sql.exec("UPDATE _bulk_jobs SET total=? WHERE id=?", total, id);
       if (!total) this.finish(id, "completed");
       return this.status(actor.userId, id)!;

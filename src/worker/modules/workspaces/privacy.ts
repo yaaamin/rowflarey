@@ -11,7 +11,9 @@ privacy.get("/bases/:base/access", async c => {
   c.header("Cache-Control", "private, no-store");
   const members = await workspaceMembers(c.env, a.base.workspace_id);
   const { results } = await c.env.DB.prepare("SELECT user_id FROM base_readers WHERE base_id = ?").bind(a.base.id).all<{ user_id: string }>();
-  return c.json({ restricted: a.restricted, members, userIds: results.map(row => row.user_id) });
+  const enterprise = !!await c.env.DB.prepare("SELECT 1 FROM enterprise_policies WHERE base_id=?").bind(a.base.id).first();
+  const restricted = enterprise ? !!await c.env.DB.prepare("SELECT 1 FROM restricted_bases WHERE base_id=?").bind(a.base.id).first() : a.restricted;
+  return c.json({ restricted, ...(enterprise ? { enterprise } : {}), members, userIds: results.map(row => row.user_id) });
 });
 
 privacy.put("/bases/:base/access", async c => {

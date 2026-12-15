@@ -5,8 +5,8 @@
 .kb-toolbar-info strong { color: var(--ink-2); font-weight: 600; }
 .kb-loading { flex: 1; display: flex; align-items: center; justify-content: center; }
 .kb-board { flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 12px; padding: 10px 16px 16px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
-.kb-col { flex: none; width: 272px; max-height: 100%; display: flex; flex-direction: column; background: #efece8; border: 1px solid transparent; border-radius: 12px; transition: border-color 0.12s, background 0.12s; }
-.kb-col.over { border-color: var(--accent-line); background: #f3ece6; }
+.kb-col { flex: none; width: 272px; max-height: 100%; display: flex; flex-direction: column; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; transition: border-color 0.12s, background 0.12s; }
+.kb-col.over { border-color: var(--accent-line); background: var(--accent-bg); }
 .kb-col-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; }
 .kb-col-head .chip { font-weight: 550; }
 .kb-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -27,9 +27,11 @@
 .kb-card-title { flex: 1; min-width: 0; font-weight: 620; line-height: 1.35; padding-top: 3px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .kb-card-menu { width: 26px; height: 26px; margin: -1px -4px 0 0; opacity: 0; }
 .kb-card:hover .kb-card-menu, .kb-card:focus-within .kb-card-menu, .kb-card-menu:focus-visible { opacity: 1; }
+.kb-card:focus-within .kb-card-menu { opacity: 1; }
 @media (hover: none) { .kb-card-menu { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .kb-skeleton .kb-skel { animation: none; } }
 .kb-field { min-width: 0; }
-.kb-field-name { font-size: 11px; font-weight: 550; color: var(--muted); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-field-name { font-size: 12px; font-weight: 550; color: var(--muted); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kb-field-value { font-size: 13px; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .kb-field-value .chips { display: flex; }
 .kb-field-value .attachment img { height: 40px; }
@@ -111,7 +113,7 @@
 .fv-desc { resize: none; line-height: 1.5; color: var(--ink-2); }
 .fv-empty { padding: 40px 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); text-align: center; }
 .fv-field { padding: 16px 24px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
-.fv-field:hover { background: #fdfcfb; }
+.fv-field:hover { background: var(--panel-2); }
 .fv-add-text { padding: 14px 24px; }
 .fv-text-block { background: var(--panel-2); }
 .fv-text-block .fv-help { resize: vertical; line-height: 1.55; font-size: 14px; }
@@ -178,7 +180,7 @@
 .cal-more { position: absolute; left: 4px; right: 4px; padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 0; border-radius: 4px; background: transparent; text-align: left; font-size: 11.5px; color: var(--ink-2); cursor: pointer; }
 .cal-more:hover { background: var(--chip); }
 .cal-bars { position: absolute; inset: 0; pointer-events: none; }
-.cal-bar { position: absolute; height: 22px; display: flex; align-items: center; gap: 4px; padding: 0 8px; box-sizing: border-box; border: 1px solid #c9d8f3; border-radius: 6px; background: #e3ecfb; font-size: 12px; color: var(--ink); white-space: nowrap; overflow: hidden; cursor: pointer; pointer-events: auto; }
+.cal-bar { position: absolute; height: 22px; display: flex; align-items: center; gap: 4px; padding: 0 8px; box-sizing: border-box; border: 1px solid var(--line-2); border-radius: 6px; background: var(--selection); font-size: 12px; color: var(--ink); white-space: nowrap; overflow: hidden; cursor: pointer; pointer-events: auto; }
 .cal-bar:hover { border-color: #9fb9e8; }
 .cal-bar.cut-start { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .cal-bar.cut-end { border-top-right-radius: 0; border-bottom-right-radius: 0; }
@@ -202,7 +204,7 @@
 .cal-wk-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 56px repeat(7, 1fr); }
 .cal-wk-hours > div { box-sizing: border-box; padding-right: 6px; text-align: right; font-size: 11px; color: var(--muted); transform: translateY(-7px); }
 .cal-wk-col { position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, var(--line) 0, var(--line) 1px, transparent 1px, transparent 40px); }
-.cal-event { position: absolute; left: 3px; right: 3px; padding: 2px 6px; box-sizing: border-box; overflow: hidden; border: 1px solid #c9d8f3; border-radius: 6px; background: #e3ecfb; font-size: 12px; cursor: pointer; }
+.cal-event { position: absolute; left: 3px; right: 3px; padding: 2px 6px; box-sizing: border-box; overflow: hidden; border: 1px solid var(--line-2); border-radius: 6px; background: var(--selection); font-size: 12px; cursor: pointer; }
 @media (max-width: 700px) { .cal-side { display: none; } .cal-week { min-height: 72px; } .cal-main { padding: 0 8px 8px; } }
 
 /* ---------- timeline ---------- */
@@ -227,7 +229,7 @@
 .tl-bar.dragging { opacity: 0.75; box-shadow: var(--shadow); }
 .tl-bar.cut-start { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .tl-bar.cut-end { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.tl-label { padding: 0 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.tl-label { color: #1d2433; padding: 0 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .tl-label.outside { position: absolute; left: 100%; overflow: visible; color: var(--ink-2); }
 .tl-handle { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .tl-handle.start { left: -1px; }

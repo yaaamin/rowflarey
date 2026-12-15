@@ -8,6 +8,7 @@ export interface WorkspaceInfo {
 
 export interface BaseRow {
   restricted?: boolean;
+  reader?: boolean;
   id: string;
   name: string;
   color: string;

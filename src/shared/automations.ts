@@ -122,6 +122,7 @@ export interface StepOutput {
 }
 
 export interface AutomationRun {
+  executionIdentity?: string;
   id: number;
   automationId: string;
   status: RunStatus;

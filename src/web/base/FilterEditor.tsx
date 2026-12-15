@@ -62,14 +62,14 @@ export function FilterEditor({ fields, spec, onChange, emptyText }: { fields: Fi
             <div key={i} className="filter-row">
               <span className="filter-conj">
                 {i === 0 ? "Where" : i === 1 ? (
-                  <Combobox className="input" value={spec.conjunction} onValueChange={value => onChange({ ...spec, conjunction: value as "and" | "or" })} options={[{ value: "and", label: "and" }, { value: "or", label: "or" }]} />
+                  <Combobox aria-label="Combine conditions" className="input" value={spec.conjunction} onValueChange={value => onChange({ ...spec, conjunction: value as "and" | "or" })} options={[{ value: "and", label: "and" }, { value: "or", label: "or" }]} />
                 ) : spec.conjunction}
               </span>
-              <Combobox className="input" value={c.fieldId} onValueChange={value => {
+              <Combobox aria-label={`Condition ${i + 1} field`} className="input" value={c.fieldId} onValueChange={value => {
                 const nf = fields.find(x => x.id === value)!;
                 setCond(i, { fieldId: nf.id, op: OPS[kindOf(nf)][0][0], value: kindOf(nf) === "bool" ? true : undefined });
               }} options={[...(fields.map(x => ({ value: x.id, label: String((x.name) ?? "") })) ?? [])]} />
-              <Combobox className="input" value={c.op} onValueChange={value => setCond(i, { op: value as FilterOp })} options={[...(OPS[kind].map(([op, label]) => ({ value: op, label: String((label) ?? "") })) ?? [])]} />
+              <Combobox aria-label={`Condition ${i + 1} operator`} className="input" value={c.op} onValueChange={value => setCond(i, { op: value as FilterOp })} options={[...(OPS[kind].map(([op, label]) => ({ value: op, label: String((label) ?? "") })) ?? [])]} />
               <div className="filter-value">{f && <FilterValue field={f} kind={kind} cond={c} onChange={(v, delay) => setCond(i, { value: v }, delay)} />}</div>
               <button className="icon-btn" onClick={() => onChange({ ...spec, conditions: spec.conditions.filter((_, j) => j !== i) })} aria-label="Remove filter"><Icon name="x" size={14} /></button>
             </div>
@@ -90,19 +90,19 @@ function FilterValue({ field, kind, cond, onChange }: { field: Field; kind: Kind
   if (cond.op === "empty" || cond.op === "notempty") return null;
   if (kind === "bool")
     return (
-      <Combobox className="input" value={cond.value ? "1" : "0"} onValueChange={value => onChange(value === "1")} options={[{ value: "1", label: "checked" }, { value: "0", label: "not checked" }]} />
+      <Combobox aria-label={`Filter value for ${field.name}`} className="input" value={cond.value ? "1" : "0"} onValueChange={value => onChange(value === "1")} options={[{ value: "1", label: "checked" }, { value: "0", label: "not checked" }]} />
     );
   if ((kind === "select" || kind === "multi") && field.options.choices) {
     const multi = cond.op === "anyOf" || cond.op === "noneOf" || cond.op === "allOf";
     if (!multi)
       return (
-        <Combobox className="input" value={String(cond.value ?? "")} onValueChange={value => onChange(value)} options={[{ value: "", label: "Choose" }, ...(field.options.choices.map(ch => ({ value: ch.id, label: String((ch.name) ?? "") })) ?? [])]} />
+        <Combobox aria-label={`Filter value for ${field.name}`} className="input" value={String(cond.value ?? "")} onValueChange={value => onChange(value)} options={[{ value: "", label: "Choose" }, ...(field.options.choices.map(ch => ({ value: ch.id, label: String((ch.name) ?? "") })) ?? [])]} />
       );
     const selected = new Set(Array.isArray(cond.value) ? (cond.value as string[]) : cond.value ? [String(cond.value)] : []);
     return (
       <div className="chips filter-chips">
         {field.options.choices.map(ch => (
-          <button key={ch.id} className={"chip-toggle" + (selected.has(ch.id) ? " on" : "")} onClick={() => {
+          <button key={ch.id} aria-pressed={selected.has(ch.id)} className={"chip-toggle" + (selected.has(ch.id) ? " on" : "")} onClick={() => {
             const next = new Set(selected);
             if (next.has(ch.id)) next.delete(ch.id);
             else next.add(ch.id);
@@ -114,6 +114,6 @@ function FilterValue({ field, kind, cond, onChange }: { field: Field; kind: Kind
       </div>
     );
   }
-  if (kind === "date") return <input className="input" type="date" value={String(cond.value ?? "")} onChange={e => onChange(e.target.value)} />;
-  return <input className="input" inputMode={kind === "number" ? "decimal" : undefined} value={String(cond.value ?? "")} onChange={e => onChange(e.target.value, 350)} placeholder="Value" />;
+  if (kind === "date") return <input aria-label={`Filter value for ${field.name}`} className="input" type="date" value={String(cond.value ?? "")} onChange={e => onChange(e.target.value)} />;
+  return <input aria-label={`Filter value for ${field.name}`} className="input" inputMode={kind === "number" ? "decimal" : undefined} value={String(cond.value ?? "")} onChange={e => onChange(e.target.value, 350)} placeholder="Value" />;
 }

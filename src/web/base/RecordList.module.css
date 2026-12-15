@@ -1,0 +1,4 @@
+.pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; font-variant-numeric: tabular-nums; }
+.list { flex: 1; min-height: 0; overflow: auto; background: var(--bg); padding: 12px; }
+.list [data-card] { max-width: 720px; margin: 0 auto 12px; padding: 8px; border-radius: 12px; cursor: pointer; }
+.list [data-card]:focus-visible { outline: 2px solid var(--focus); }

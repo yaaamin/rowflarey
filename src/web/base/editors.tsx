@@ -25,7 +25,7 @@ export type Commit = (value: unknown, opts?: { typecast?: boolean }) => void;
 
 export function Chip({ name, color, onRemove, title }: { name: string; color?: string; onRemove?: () => void; title?: string }) {
   return (
-    <span className="chip" style={{ background: color ?? "var(--chip)" }} title={title ?? name}>
+    <span className="chip" style={{ background: color ?? "var(--chip)", color: !color || color === "var(--chip)" ? "var(--ink)" : undefined }} title={title ?? name}>
       <span className="chip-text">{name}</span>
       {onRemove && (
         <button type="button" className="chip-x" onClick={e => { e.stopPropagation(); onRemove(); }} aria-label={`Remove ${name}`}>
@@ -140,15 +140,15 @@ export function FieldValueEditor({ field, value, onChange, ctx = {}, autoFocus, 
     case "email":
     case "url":
     case "phone":
-      return <TextInput value={value as string} onCommit={v => onChange(v || null)} autoFocus={autoFocus} onDone={onDone} type={field.type === "email" ? "email" : field.type === "url" ? "url" : field.type === "phone" ? "tel" : "text"} />;
+      return <TextInput label={field.name} value={value as string} onCommit={v => onChange(v || null)} autoFocus={autoFocus} onDone={onDone} type={field.type === "email" ? "email" : field.type === "url" ? "url" : field.type === "phone" ? "tel" : "text"} />;
     case "longText":
-      return <TextArea value={value as string} onCommit={v => onChange(v || null)} autoFocus={autoFocus} onDone={onDone} />;
+      return <TextArea label={field.name} value={value as string} onCommit={v => onChange(v || null)} autoFocus={autoFocus} onDone={onDone} />;
     case "number":
-      return <TextInput value={value === undefined || value === null ? "" : String(value)} inputMode="decimal" onCommit={v => onChange(v.trim() === "" ? null : parseNumber(v))} autoFocus={autoFocus} onDone={onDone} />;
+      return <TextInput label={field.name} value={value === undefined || value === null ? "" : String(value)} inputMode="decimal" onCommit={v => onChange(v.trim() === "" ? null : parseNumber(v))} autoFocus={autoFocus} onDone={onDone} />;
     case "checkbox":
       return (
         <label className="checkbox-edit">
-          <input type="checkbox" checked={!!value} onChange={e => onChange(e.target.checked)} autoFocus={autoFocus} />
+          <input type="checkbox" aria-label={field.name} checked={!!value} onChange={e => onChange(e.target.checked)} autoFocus={autoFocus} />
         </label>
       );
     case "date":
@@ -172,7 +172,7 @@ function CompactPicker({ field, value, onChange, ctx }: { field: Field; value: u
   const empty = value === null || value === undefined || (Array.isArray(value) && !value.length);
   return (
     <div className="compact-picker">
-      <button type="button" className="compact-picker-box" onClick={e => setAnchor(e.currentTarget)}>
+      <button type="button" className="compact-picker-box" aria-label={`Edit ${field.name}`} aria-expanded={!!anchor} onClick={e => setAnchor(e.currentTarget)}>
         {empty ? <span className="muted">{field.type === "link" ? "Add a record" : field.type === "user" ? "Add a person" : "Choose an option"}</span> : <CellDisplay field={field} value={value} members={ctx.members} ctx={ctx} />}
         <Icon name="chevron" size={14} className="push" />
       </button>
@@ -185,26 +185,47 @@ function CompactPicker({ field, value, onChange, ctx }: { field: Field; value: u
   );
 }
 
-function TextInput({ value, onCommit, autoFocus, onDone, type = "text", inputMode }: { value: string | undefined; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void; type?: string; inputMode?: "decimal" }) {
-  const [draft, setDraft] = useState(value ?? "");
-  useEffect(() => setDraft(value ?? ""), [value]);
+// The first keystroke captures the commit callback with its original record revision.
+// Reconnects can refresh the value while the user is still typing.
+function useTextDraft(value: string | undefined, onCommit: (text: string) => void) {
+  const [text, setText] = useState<string>();
+  const start = useRef<{ value: string; commit: typeof onCommit }>();
+  const cancel = () => {
+    start.current = undefined;
+    setText(undefined);
+  };
+  const change = (next: string) => {
+    start.current ??= { value: value ?? "", commit: onCommit };
+    setText(next);
+  };
+  const commit = () => {
+    const original = start.current;
+    cancel();
+    if (original && text !== undefined && text !== original.value) original.commit(text);
+  };
+  return { draft: text ?? value ?? "", change, commit, cancel };
+}
+
+function TextInput({ label, value, onCommit, autoFocus, onDone, type = "text", inputMode }: { label: string; value: string | undefined; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void; type?: string; inputMode?: "decimal" }) {
+  const { draft, change, commit, cancel } = useTextDraft(value, onCommit);
   return (
     <input
       className="input"
       type={type}
+      aria-label={label}
       inputMode={inputMode}
       value={draft}
       autoFocus={autoFocus}
-      onChange={e => setDraft(e.target.value)}
-      onBlur={() => draft !== (value ?? "") && onCommit(draft)}
+      onChange={e => change(e.target.value)}
+      onBlur={commit}
       onKeyDown={e => {
         if (e.key === "Enter") {
           e.preventDefault();
-          if (draft !== (value ?? "")) onCommit(draft);
+          commit();
           onDone?.();
         }
         if (e.key === "Escape") {
-          setDraft(value ?? "");
+          cancel();
           onDone?.();
         }
       }}
@@ -212,24 +233,27 @@ function TextInput({ value, onCommit, autoFocus, onDone, type = "text", inputMod
   );
 }
 
-function TextArea({ value, onCommit, autoFocus, onDone }: { value: string | undefined; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void }) {
-  const [draft, setDraft] = useState(value ?? "");
-  useEffect(() => setDraft(value ?? ""), [value]);
+function TextArea({ label, value, onCommit, autoFocus, onDone }: { label: string; value: string | undefined; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void }) {
+  const { draft, change, commit, cancel } = useTextDraft(value, onCommit);
   return (
     <textarea
       className="input textarea"
+      aria-label={label}
       value={draft}
       autoFocus={autoFocus}
       rows={5}
-      onChange={e => setDraft(e.target.value)}
-      onBlur={() => draft !== (value ?? "") && onCommit(draft)}
+      onChange={e => change(e.target.value)}
+      onBlur={commit}
       onKeyDown={e => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
-          if (draft !== (value ?? "")) onCommit(draft);
+          commit();
           onDone?.();
         }
-        if (e.key === "Escape") onDone?.();
+        if (e.key === "Escape") {
+          cancel();
+          onDone?.();
+        }
       }}
     />
   );
@@ -249,6 +273,7 @@ function DateInput({ field, value, onCommit, autoFocus, onDone }: { field: Field
     <input
       className="input"
       type={withTime ? "datetime-local" : "date"}
+      aria-label={field.name}
       defaultValue={toLocal(value)}
       autoFocus={autoFocus}
       onChange={e => {
@@ -344,7 +369,7 @@ function LinkEditor({ field, value, onChange, ctx, autoFocus }: { field: Field; 
           {value.map(v => <Chip key={v.id} name={v.t || "Unnamed record"} color="var(--link-chip)" onRemove={() => onChange(value.filter(x => x.id !== v.id))} />)}
         </div>
       )}
-      <input className="input" placeholder="Find a record" value={q} autoFocus={autoFocus} onChange={e => setQ(e.target.value)} />
+      <input className="input" aria-label={`Find a record for ${field.name}`} placeholder="Find a record" value={q} autoFocus={autoFocus} onChange={e => setQ(e.target.value)} />
       <div className="picker-list">
         {results === null && <div className="picker-empty"><Spinner size={14} /></div>}
         {results?.length === 0 && <div className="picker-empty muted">No records found</div>}
@@ -373,7 +398,7 @@ function UserEditor({ field, value, onChange, members, autoFocus, onDone }: { fi
   };
   return (
     <div className="picker">
-      <input className="input" placeholder="Find a collaborator" value={q} autoFocus={autoFocus} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === "Escape" && onDone?.()} />
+      <input className="input" aria-label={`Find a collaborator for ${field.name}`} placeholder="Find a collaborator" value={q} autoFocus={autoFocus} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === "Escape" && onDone?.()} />
       <div className="picker-list">
         {list.map(m => (
           <button type="button" key={m.id} className="picker-item" onClick={() => toggle(m.id)}>

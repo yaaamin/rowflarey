@@ -78,10 +78,15 @@ function setup(store: BaseStore, nprojects: number): BenchIds {
 const pick = <T>(r: () => number, a: T[]) => a[Math.floor(r() * a.length)];
 const sentence = (r: () => number, n: number) => Array.from({ length: n }, () => pick(r, WORDS)).join(" ");
 
+// Fixture builders sample across the full population, not just the first UI window.
+function fixtureIds(store: BaseStore, tid: string) {
+  return store.all<{ id: number }>(`SELECT id FROM ${store.table(tid).phys} ORDER BY ord, id`).map(r => r.id);
+}
+
 function seed(store: BaseStore, n: number, offset: number, nprojects: number) {
   const b = setup(store, nprojects);
   const r = rng(1000 + offset);
-  const projectIds = store.query(b.projects, { limit: 0 }).ids;
+  const projectIds = fixtureIds(store, b.projects);
   const rows = [];
   for (let i = 0; i < n; i++) {
     const k = offset + i;
@@ -192,7 +197,7 @@ function pathSeed(store: BaseStore, match: boolean): unknown {
   }
   const b = pathIds(store);
   const r = rng(7000 + b.stage * 1000 + b.done);
-  const ids = (tid: string) => store.query(tid, { limit: 0 }).ids;
+  const ids = (tid: string) => fixtureIds(store, tid);
   const n = (k: keyof typeof PATH_SIZES) => Math.min(PATH_CHUNK, PATH_SIZES[k] - b.done);
   const add = (tid: string, rows: { cells: Record<string, unknown> }[]) => {
     for (let i = 0; i < rows.length; i += 2000) store.createRows(ACTOR, tid, rows.slice(i, i + 2000), { noTriggers: true, noLimit: true });
@@ -271,13 +276,12 @@ function pathOp(store: BaseStore, name: string, i: number): unknown {
       return unused();
     case "path_page": {
       // A grid page: 100 email rows with their path lookup cells.
-      const all = store.query(b.t.emails, { limit: 0 }).ids;
-      const start = (i * 100) % (all.length - 100);
-      return store.getRows(b.t.emails, all.slice(start, start + 100)).filter(r => r.cells[b.f.used]).length;
+      const offset = (i * 100) % Math.max(1, store.rowCount(b.t.emails) - 100);
+      return store.query(b.t.emails, { offset, limit: 100, count: "defer" }).rows.filter(r => r.cells[b.f.used]).length;
     }
     case "path_after_link": {
       // One new account on p0 signed up with some email, then the filter again (the write empties the cache).
-      const emails = store.query(b.t.emails, { limit: 0 }).ids;
+      const emails = fixtureIds(store, b.t.emails);
       const p0 = store.field(b.f.platform).options.choices![0].id;
       store.createRows(ACTOR, b.t.accounts, [{ cells: { [b.f.handle]: "bench-new-" + i, [b.f.platform]: p0, [b.f.accEmail]: [emails[(i * 7919) % emails.length]] } }], { noTriggers: true, noLimit: true });
       return unused();
@@ -352,6 +356,14 @@ export async function benchCommand(store: BaseStore, cmd: string, args: Record<s
       return seed(store, args.n, args.offset, args.nprojects);
     case "finalize":
       return finalize(store);
+    case "projection": {
+      const b = ids(store);
+      const before = store.sql.databaseSize;
+      store.sql.exec("CREATE TABLE _bench_score(id INTEGER PRIMARY KEY, score REAL, ord TEXT NOT NULL)");
+      const insert = store.sql.exec(`INSERT INTO _bench_score SELECT id, json_extract(data, '$.${b.f.Score}'), ord FROM ${store.table(b.tasks).phys}`);
+      store.sql.exec("CREATE INDEX _bench_score_order ON _bench_score((score IS NULL), score DESC, ord, id)");
+      return { before, after: store.sql.databaseSize, rowsCopied: insert.rowsWritten };
+    }
     case "paths_seed":
       return pathSeed(store, !!args.match);
     case "stats":
@@ -381,7 +393,7 @@ function op(store: BaseStore, name: string, i: number, auto?: BenchAutomations):
   const done = store.field(f.Status).options.choices!.find(c => c.name === "Done")!.id;
   const open = store.field(f.Status).options.choices!.filter(c => c.name === "Todo" || c.name === "In progress").map(c => c.id);
   const page = (q: Parameters<BaseStore["query"]>[1]) => {
-    const r = store.query(b.tasks, { ...q, limit: 100 });
+    const r = store.query(b.tasks, { ...q, limit: 100, count: "defer" });
     return { count: r.ids.length, page: r.rows.length };
   };
   switch (name) {
@@ -390,7 +402,25 @@ function op(store: BaseStore, name: string, i: number, auto?: BenchAutomations):
       return { total: r.total, page: r.rows.length };
     }
     case "all_ids":
-      return page({});
+      return fixtureIds(store, b.tasks).length;
+    case "window_json":
+    case "window_typed": {
+      const typed = name === "window_typed";
+      const score = typed ? "score" : `json_extract(data, '$.${f.Score}')`;
+      const source = typed ? "_bench_score" : store.table(b.tasks).phys;
+      const cursor = store.sql.exec(`SELECT id FROM ${source} WHERE ${score} >= 200 ORDER BY (${score}) IS NULL, ${score} DESC, ord, id LIMIT 101`);
+      const ids = cursor.toArray().map(r => r.id);
+      return { ids, rowsRead: cursor.rowsRead, bytes: store.sql.databaseSize };
+    }
+    case "edit_json":
+    case "edit_typed": {
+      const t = store.table(b.tasks);
+      const row = store.one<{ id: number; score: number }>(`SELECT id, json_extract(data, '$.${f.Score}') score FROM ${t.phys} ORDER BY id LIMIT 1 OFFSET ?`, (i * 7919) % store.rowCount(b.tasks))!;
+      const score = row.score + 1;
+      store.updateRows(ACTOR, b.tasks, [{ id: row.id, cells: { [f.Score]: score } }]);
+      const extra = name === "edit_typed" ? store.sql.exec("UPDATE _bench_score SET score=? WHERE id=?", score, row.id).rowsWritten : 0;
+      return { extraRowsWritten: extra, bytes: store.sql.databaseSize };
+    }
     case "filter":
       return page({ filters: { conjunction: "and", conditions: [{ fieldId: f.Status, op: "eq", value: done }, { fieldId: f.Amount, op: "gt", value: 5000 }] } });
     case "sort":

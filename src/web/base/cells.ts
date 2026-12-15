@@ -203,7 +203,7 @@ export const chipsRenderer: CustomRenderer<ChipsCell> = {
 export interface GroupHeaderData {
   kind: "rf-group";
   label: string;
-  count: number;
+  count: number | string;
   level: number;
   collapsed: boolean;
 }

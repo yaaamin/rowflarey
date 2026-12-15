@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { View } from "../../shared/types";
 import { Button, Empty, Icon, Spinner } from "../ui";
-import { type BaseClient, useBase } from "./client";
+import { type BaseClient, useRecords } from "./client";
 import { CARD_FIELDS, CardSettings, RecordCard, cardFields, coverField } from "./cards";
 import "./views.css";
 
@@ -10,7 +10,7 @@ const CARD_W = 240;
 const GAP = 16;
 
 export default function GalleryView({ client, view: viewProp, search, onExpand }: { client: BaseClient; view: View; search: string; onExpand: (rowId: number) => void }) {
-  useBase(client);
+  useRecords(client, viewProp.tableId, viewProp.id);
   const view = client.view(viewProp.id) ?? viewProp;
   const tableId = view.tableId;
   const st = client.viewState(view.id);
@@ -50,7 +50,7 @@ export default function GalleryView({ client, view: viewProp, search, onExpand }
 
   useEffect(() => {
     client.ensureRows(tableId, visible);
-  });
+  }, [client, tableId, visible.join(",")]);
 
   const create = async () => {
     const rows = await client.createRows(tableId, [{}]);

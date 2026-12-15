@@ -174,6 +174,35 @@ docker compose pull
 docker compose up -d
 ```
 
+### OpenID Connect with MFA
+
+Leave every `OIDC_*` setting empty to keep local sign-in. **Setting any one switches the entire instance to OpenID Connect**, including administrators. A partial configuration can lock everyone out. Test on a copy first and keep deployment access for rollback.
+
+1. Use a trusted issuer that verifies and controls the email addresses of existing accounts, especially administrators. First login links by verified email; subsequent logins require the same issuer, subject and email. New accounts follow registration and invite rules.
+2. Register a confidential web client with the exact callback `https://your-host/api/auth/oidc/callback`. Require discovery, authorization code flow, PKCE S256, `client_secret_post`, and RS256 or ES256 ID tokens. Request scopes are `openid email`. The ID token must include a verified email, nonce, recent `auth_time` and `mfa` in `amr`. Alternatively set `OIDC_MFA_ACR` to a provider-defined `acr` value that guarantees MFA.
+3. Set `APP_URL` to the public HTTPS origin, `OIDC_ISSUER` to the exact HTTPS issuer and `OIDC_CLIENT_ID` to the registered ID. Supply `OIDC_CLIENT_SECRET` as a Worker secret or through container secrets. Compose forwards these settings; Helm supports `extraEnvFrom`.
+4. Sign in again after setup. Sessions last eight hours. Directory changes require authentication within five minutes. Reissue personal tokens from a new session; previous local sessions and personal tokens are ignored, not deleted. REST service accounts remain separate.
+
+Before reverting to local sign-in, review local passwords and revoke obsolete sessions and tokens. Removing all OIDC settings can restore previously valid local credentials. MFA enrollment and recovery are handled by the provider.
+
+### External attachment storage
+
+Leave all five S3 settings unset for native R2 on Cloudflare or local R2 under `/data` on Docker. If you set any of them, attachment operations require all five. They never fall back to R2 on an error.
+
+| Setting | Value |
+| --- | --- |
+| `S3_ENDPOINT` | HTTPS origin without a bucket path, for example `https://s3.us-east-1.amazonaws.com`. Local tests can use HTTP on loopback. |
+| `S3_BUCKET` | A dedicated private bucket that already exists. |
+| `S3_REGION` | The provider's signing region, for example `us-east-1`. |
+| `S3_ACCESS_KEY_ID` | Access key ID for this bucket only. |
+| `S3_SECRET_ACCESS_KEY` | Secret access key. |
+
+Use Worker secrets for credentials, container environment secrets for Docker or a Kubernetes Secret through `extraEnvFrom` for Helm. Compose forwards all five settings. The Docker outbound policy blocks private network destinations by default. Use a publicly reachable HTTPS endpoint with a private bucket. Do not relax the automation network policy for storage.
+
+The provider must support path style requests, Signature Version 4, ranged GET, HEAD, ListObjectsV2, multipart uploads and DeleteObjects. Grant `s3:ListBucket` on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:AbortMultipartUpload` and `s3:DeleteObject` on its objects. Set a lifecycle rule for abandoned multipart uploads. The Worker streams downloads and sends large uploads in 5 MiB parts. Each part consumes a subrequest.
+
+Changing settings does not move files. Stop writes and background jobs, back up both stores, copy all objects with their exact keys and content types, and compare counts, sizes and checksums before switching. Keep the old bucket until you verify private and shared downloads. Keep the SQLite volume even when attachments are external.
+
 ### Upgrading an existing accounts database
 
 Back up your data and keep your existing environment settings for the first request to the upgraded Worker. A database with users is already set up: accounts, sessions and invites are unchanged. The Worker imports the old effective registration policy once (`MODE=cloud` or `ALLOW_SIGNUP=true` meant open; otherwise invite-only). After the upgrade, the database wins and you can remove `ALLOW_SIGNUP`. Keep `MODE=cloud` if you rely on its automation-mail quota. No existing user is automatically granted instance admin access.
@@ -201,8 +230,8 @@ If you lost the first admin’s password, use account mail’s password reset if
 
 - D1 Time Travel restores the accounts database to any point in the last 30 days on the Paid plan (`bunx wrangler d1 time-travel`).
 - Export each base as CSV (per table) or JSON (whole base) and keep the files outside Cloudflare.
-- Attachments live in your R2 bucket; copy it with any S3-compatible tool for an off-site copy.
-- With Docker, everything is in the `/data` volume. Stop the container and copy the volume, or snapshot the disk it lives on.
+- Copy native R2 or the external S3 bucket separately. Preserve the object keys and content types.
+- With Docker, stop the container and copy `/data` or snapshot its disk. This includes local R2 but excludes external S3 attachments.
 
 ## Costs on Cloudflare
 

@@ -16,10 +16,10 @@ type Audit = {
 };
 type Directory = { workspaces: Workspace[]; users: Account[]; audit: Audit[] };
 type Change = { workspace: Workspace } | { account: Account };
-type Props = { user: NonNullable<Me["user"]>; passwords: boolean; reload: () => Promise<void> };
+type Props = { oidc?: boolean; user: NonNullable<Me["user"]>; passwords: boolean; reload: () => Promise<void> };
 const date = (ms: number) => new Date(ms).toLocaleString();
 
-export function InstanceDirectory({ user, passwords, reload }: Props) {
+export function InstanceDirectory({ user, passwords, oidc, reload }: Props) {
   const [data, setData] = useState<Directory>();
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
@@ -62,25 +62,27 @@ export function InstanceDirectory({ user, passwords, reload }: Props) {
     <section className="card section stack">
       <h2>Workspaces · {workspaces.length}</h2>
       <p className="section-desc">You can inspect membership without joining. Access to records requires a workspace role.</p>
+      {!workspaces.length && <p role="status" className="muted">{filter.trim() ? "No matching workspaces." : "No workspaces yet."}</p>}
       {workspaces.map(w => <div key={w.id} className={styles.entry}>
         <div className={styles.row}>
           <div className={styles.identity}><strong>{w.name}</strong><small>{w.id}</small>
             <small>{w.temporary_role ? `${w.temporary_role} until ${date(w.expires_at!)}` : w.role ?? "Not a member"}</small>
           </div>
-          {(w.role || w.temporary_role) && <Link to="/" search={{ ws: w.id }}>Open</Link>}
-          <Button small aria-expanded={expanded === w.id} onClick={() => setExpanded(expanded === w.id ? undefined : w.id)}>Members</Button>
-          {w.role !== "owner" && <Button small onClick={() => setChange({ workspace: w })}>{w.temporary_role ? "End access" : "Assign myself"}</Button>}
+          {(w.role || w.temporary_role) && <Link to="/" search={{ ws: w.id }} aria-label={`Open ${w.name}`}>Open</Link>}
+          <Button small aria-label={`Members of ${w.name}`} aria-expanded={expanded === w.id} onClick={() => setExpanded(expanded === w.id ? undefined : w.id)}>Members</Button>
+          {w.role !== "owner" && <Button small aria-label={`${w.temporary_role ? "End access to" : "Assign myself to"} ${w.name}`} onClick={() => setChange({ workspace: w })}>{w.temporary_role ? "End access" : "Assign myself"}</Button>}
         </div>
         {expanded === w.id && <Memberships id={w.id} />}
       </div>)}
     </section>
     <section className="card section stack">
       <h2>Accounts · {users.length}</h2>
+      {!users.length && <p role="status" className="muted">No matching accounts.</p>}
       {users.map(account => <div key={account.id} className={`${styles.entry} ${styles.row}`}>
         <div className={styles.identity}><strong>{account.name}{account.admin_since !== null && " · Administrator"}</strong>
           <small>{account.email}</small>{account.suspended_at !== null && <small>Suspended {date(account.suspended_at)}</small>}
         </div>
-        {account.id !== user.id && <Button small onClick={() => setChange({ account })}>{account.suspended_at !== null ? "Restore" : "Suspend"}</Button>}
+        {account.id !== user.id && <Button small aria-label={`${account.suspended_at !== null ? "Restore" : "Suspend"} ${account.email}`} onClick={() => setChange({ account })}>{account.suspended_at !== null ? "Restore" : "Suspend"}</Button>}
       </div>)}
     </section>
     <section className="card section stack">
@@ -94,7 +96,7 @@ export function InstanceDirectory({ user, passwords, reload }: Props) {
         <div>{event.reason}</div>
       </div>)}
     </section>
-    {change && <ChangeDialog change={change} email={user.email} passwords={passwords} close={() => setChange(undefined)} saved={refresh} />}
+    {change && <ChangeDialog oidc={oidc} change={change} email={user.email} passwords={passwords} close={() => setChange(undefined)} saved={refresh} />}
   </div>;
 }
 
@@ -112,8 +114,8 @@ function Memberships({ id }: { id: string }) {
   return <ul>{members.map(m => <li key={m.id}>{m.name} · {m.email} · {m.role}</li>)}</ul>;
 }
 
-function ChangeDialog({ change, email, passwords, close, saved }: {
-  change: Change; email: string; passwords: boolean; close: () => void; saved: () => void;
+function ChangeDialog({ change, email, passwords, oidc, close, saved }: {
+  oidc?: boolean; change: Change; email: string; passwords: boolean; close: () => void; saved: () => void;
 }) {
   const action = useAction();
   const [sent, setSent] = useState(false);
@@ -148,12 +150,13 @@ function ChangeDialog({ change, email, passwords, close, saved }: {
       </>}
       {account?.suspended_at === null && <p>Suspension ends all sessions and deletes API tokens. Transfer sole ownership before suspending an account.</p>}
       <label>Reason for the audit log<input className="input" name="reason" required maxLength={500} autoFocus /></label>
+      {oidc ? <><input type="hidden" name="credential" value="oidc" /><p>This action requires a sign-in within the last five minutes. <a className="text-link" href={`/api/auth/oidc/start?next=${encodeURIComponent(location.pathname + location.search)}`}>Sign in again</a></p></> : <>
       {!passwords && <Button disabled={action.busy} onClick={() => void action.run(async () => {
         await post("/api/auth/code", { email }); setSent(true);
       })}>{sent ? "Send another code" : "Send a code to my email"}</Button>}
       <label>{passwords ? "Your current password" : "Your email code"}
         <input className="input" name="credential" type={passwords ? "password" : "text"} autoComplete={passwords ? "current-password" : "one-time-code"} required />
-      </label>
+      </label></>}
       <ErrorLine error={action.error} />
       <div className="row"><Button onClick={close} disabled={action.busy}>Cancel</Button><Submit busy={action.busy}>{title}</Submit></div>
     </form>

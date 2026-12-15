@@ -2,6 +2,8 @@
 // pushes changes to connected clients (WebSocket Hibernation) and runs batch jobs from its alarm.
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { attachments } from "./attachments";
+import { readImages } from "./ai/images";
 import { RecordConflict } from "./base/history";
 import { BaseStore, UserError, type Actor, type FieldInput, type MutationResult, type QueryInput, type QueryResult, type RowInput } from "./base/store";
 import type { Cells, ClientMessage, Field, FieldOptions, FieldType, Member, Presence, Row, Schema, ServerMessage, SharedViewPage, ViewConfig, ViewType } from "../shared/types";
@@ -15,12 +17,13 @@ import { AirtableImporter, type AirtableImportInput } from "./airtable";
 import { benchCommand } from "./bench";
 import { AutomationRepo, STALE_AFTER, baseQuota, toPublic, type RunQuota } from "./auto/repo";
 import { AiQueue } from "./ai/queue";
+import { readerPage, type TableGrant } from "./base/reader";
 import { AiEngine } from "./ai/engine";
 import { AI_ACTOR, AI_LIMITS, parseAnswer, WORKERS_SERVICE_ID } from "../shared/ai";
 import { clearPlanCache, planFor, type LimitInfo, type PlanInfo } from "./hosting";
 import { addMonthlyUsage, monthlyUsage } from "./limits";
 import { useDevHosting } from "./dev-hosting";
-import { AiError, callModel, type ModelImage, type ModelRequest, type ModelService } from "./ai/providers";
+import { AiError, callModel, type ModelRequest, type ModelService } from "./ai/providers";
 import { addUsage, callDeps, loadService, markRejected, workersLeft } from "./ai/services";
 import { detectTriggers, flushTriggers } from "./auto/triggers";
 import { AutomationEngine } from "./auto/engine";
@@ -146,9 +149,12 @@ export class BaseDO extends DurableObject<Env> {
         store: this.store,
         queue,
         service: id => this.aiService(id),
-        call: (s, r) => this.aiCall(s, r),
-        images: files => this.readImages(files),
-        canRun: () => this.canRun(),
+        call: async (s, r) => {
+          if (await this.hasPolicy()) throw new Error("AI fields are paused by the base policy");
+          return this.aiCall(s, r);
+        },
+        images: files => readImages(attachments(this.env), this.store.meta("baseId")!, files),
+        canRun: async () => await this.canRun() && !await this.hasPolicy(),
         workersLeft: () => this.aiWorkersLeft(),
         workersPending: () => this.aiWorkersPending(),
         usage: id => void this.aiUsage.set(id, (this.aiUsage.get(id) ?? 0) + 1),
@@ -174,6 +180,13 @@ export class BaseDO extends DurableObject<Env> {
         for (const r of results) this.broadcastResult(r);
       },
       canRun: () => this.canRun(),
+      authorize: async run => {
+        const row = await this.env.DB.prepare(`SELECT EXISTS (SELECT 1 FROM json_each(policy,'$.automations')
+          WHERE json_extract(value,'$.id')=? AND json_extract(value,'$.version')=?) allowed
+          FROM enterprise_policies WHERE base_id=?`).bind(run.automationId, run.snapshot.version ?? null, this.store.meta("baseId") ?? "").first<{ allowed: number }>();
+        const current = this.automations.all().find(a => a.id === run.automationId);
+        return !!current && (run.test || current.enabled) && (!row || !!row.allowed && current.updatedAt === run.snapshot.version);
+      },
       automationsChanged: () => {
         this.broadcast({ type: "schema", schema: this.store.schema() });
         this.broadcast({ type: "automations" });
@@ -197,6 +210,7 @@ export class BaseDO extends DurableObject<Env> {
         const { tableId, id, revision, fields } = e;
         return { ok: false, error: e.message, status: 409, conflict: { tableId, id, revision, fields } };
       }
+      if (e instanceof UserError && e.status === 409) return { ok: false, error: e.message, status: e.status };
       if (e instanceof UserError) return e.limit ? { ok: false, error: e.message, status: e.status, limit: e.limit } : { ok: false, error: e.message };
       throw e;
     }
@@ -335,12 +349,24 @@ export class BaseDO extends DurableObject<Env> {
 
   // ---------- reads ----------
 
+  private async hasPolicy() {
+    return !!await this.env.DB.prepare("SELECT 1 FROM enterprise_policies WHERE base_id=?").bind(this.store.meta("baseId") ?? "").first();
+  }
+
+  readerPage(version: number, grants: TableGrant[], tableId: string, after: number) {
+    return readerPage(this.store, version, grants, tableId, after);
+  }
+
   schema(): Schema {
     return this.store.schema();
   }
 
-  query(tableId: string, q: QueryInput): Result<QueryResult> {
-    return this.safe(() => this.store.query(tableId, q));
+  query(tableId: string, q: QueryInput, authority?: string): Result<QueryResult> {
+    return this.safe(() => this.store.query(tableId, q, authority));
+  }
+
+  formulaPage(tableId: string, q: QueryInput, formula: string, names: [string, string][]): Result<QueryResult> {
+    return this.safe(() => this.store.formulaPage(tableId, q, formula, names));
   }
 
   rows(tableId: string, ids: number[]): Result<Row[]> {
@@ -507,9 +533,9 @@ export class BaseDO extends DurableObject<Env> {
     await this.kickJobs();
   }
 
-  async startAirtableImport(actor: Actor, input: AirtableImportInput): Promise<Result<{ jobId: number }>> {
+  async startAirtableImport(actor: Actor, input: AirtableImportInput, authority: import("./airtable").ImportAuthority): Promise<Result<{ jobId: number }>> {
     try {
-      const jobId = await this.importer.start(actor, input);
+      const jobId = await this.importer.start(actor, input, authority);
       await this.kickJobs();
       return { ok: true, value: { jobId } };
     } catch (e) {
@@ -617,7 +643,7 @@ export class BaseDO extends DurableObject<Env> {
     if (run.status !== "failed" || run.test) return { ok: false, error: "Only failed runs can be run again" };
     // Someone who fixed the automation expects the fix to apply; finished steps are matched by their stable ids.
     const a = this.automations.all().find(x => x.id === run.automationId);
-    const snapshot = a ? { name: a.name, config: a.config } : undefined;
+    const snapshot = a ? { name: a.name, config: a.config, version: a.updatedAt } : undefined;
     this.automations.saveRun(runId, { status: "queued", attempt: 0, error: null, nextAt: null, finishedAt: null, snapshot });
     await this.wake();
     return { ok: true, value: { runId } };
@@ -642,19 +668,6 @@ export class BaseDO extends DurableObject<Env> {
 
 
   // ---------- AI fields ----------
-
-  private async readImages(files: { key: string; type: string }[]): Promise<ModelImage[]> {
-    const out: ModelImage[] = [];
-    for (const f of files) {
-      const obj = await this.env.FILES.get(f.key);
-      if (!obj) continue;
-      const bytes = new Uint8Array(await obj.arrayBuffer());
-      let bin = "";
-      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      out.push({ type: f.type, data: btoa(bin) });
-    }
-    return out;
-  }
 
   private lastProgress = "";
   /** Pushes rows whose AI state changed and the per-field progress. */
@@ -693,6 +706,7 @@ export class BaseDO extends DurableObject<Env> {
   }
 
   async aiGenerate(tableId: string, fieldId: string, input: { rowIds?: number[]; missingOnly?: boolean }): Promise<Result<{ queued: number }>> {
+    if (await this.hasPolicy()) return { ok: false, status: 403, error: "AI fields are paused by the base policy" };
     const res = this.safe(() => {
       this.aiField(tableId, fieldId);
       const now = Date.now();
@@ -725,6 +739,7 @@ export class BaseDO extends DurableObject<Env> {
   }
 
   async aiPreview(tableId: string, rowId: number, field: { type: FieldType; options: FieldOptions }): Promise<Result<{ answer: string; value: unknown; error?: string; prompt: string; cut: boolean }>> {
+    if (await this.hasPolicy()) return { ok: false, status: 403, error: "AI fields are paused by the base policy" };
     let draft: Field;
     const res = this.safe(() => {
       draft = this.store.draftField(tableId, field);

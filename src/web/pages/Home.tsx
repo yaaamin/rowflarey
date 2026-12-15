@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useAppearance } from "../preferences";
 import { Menu } from "@base-ui/react/menu";
 import { ApiError, del, get, getConfig, patch, post, type AppConfig, type Me, type WorkspaceInfo } from "../api";
 import type { BaseRow } from "../../shared/workspaces";
 import { can } from "../../shared/permissions";
+import { Reader } from "./Reader";
+import { PolicyEditor } from "./PolicyEditor";
 import { BasePrivacy } from "./BasePrivacy";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Avatar, Button, confirmDialog, Icon, Logo, Modal, Spinner } from "../ui";
@@ -40,6 +43,7 @@ const initials = (name: string) =>
 export default function Home({ workspaceId }: { workspaceId?: string }) {
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
+  useAppearance(me?.user?.id);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
   const [configFailed, setConfigFailed] = useState(false);
@@ -166,7 +170,7 @@ function Directory({ ws, config, retry }: { ws: WorkspaceInfo; config: AppConfig
   const [bases, setBases] = useState<BaseRow[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [query, setQuery] = useState("");
-  const [modal, setModal] = useState<null | { newBase: string } | { rename: BaseRow } | { access: BaseRow }>(null);
+  const [modal, setModal] = useState<null | { newBase: string } | { rename: BaseRow } | { reader: BaseRow } | { policy: BaseRow } | { access: BaseRow }>(null);
   useEffect(() => {
     let live = true;
     get<BaseRow[]>(`/api/workspaces/${ws.id}/bases`).then(rows => {
@@ -210,9 +214,11 @@ function Directory({ ws, config, retry }: { ws: WorkspaceInfo; config: AppConfig
         </section> : !matches.length ? <section className={styles.empty}>
           <h2 role="status">No matching bases</h2><Button onClick={() => setQuery("")}>Clear search</Button>
         </section> : <ul className={styles.list} aria-label="Bases">
-          {matches.map(base => <BaseCard key={base.id} base={base} canEdit={canEdit} isOwner={ws.role === "owner"} onAccess={() => setModal({ access: base })} onRename={() => setModal({ rename: base })} onDelete={() => removeBase(base)} />)}
+          {matches.map(base => <BaseCard key={base.id} base={base} onRead={() => setModal({ reader: base })} onPolicy={() => setModal({ policy: base })} canEdit={canEdit} isOwner={ws.role === "owner"} onAccess={() => setModal({ access: base })} onRename={() => setModal({ rename: base })} onDelete={() => removeBase(base)} />)}
         </ul>}
       {modal && "newBase" in modal && config && <NewBaseModal ws={ws} config={config} initialChoice={modal.newBase} onClose={() => setModal(null)} />}
+      {modal && "reader" in modal && <Reader base={modal.reader} close={() => setModal(null)} />}
+      {modal && "policy" in modal && <PolicyEditor base={modal.policy} close={() => setModal(null)} saved={retry} />}
       {modal && "access" in modal && <BasePrivacy base={modal.access} close={() => setModal(null)} saved={restricted =>
         setBases(list => list?.map(b => b.id === modal.access.id ? { ...b, restricted } : b) ?? null)} />}
       {modal && "rename" in modal && (
@@ -232,19 +238,23 @@ function Directory({ ws, config, retry }: { ws: WorkspaceInfo; config: AppConfig
   );
 }
 
-function BaseCard({ base, canEdit, isOwner, onAccess, onRename, onDelete }: { base: BaseRow; canEdit: boolean; isOwner: boolean; onAccess: () => void; onRename: () => void; onDelete: () => void }) {
+function BaseCard({ base, canEdit, isOwner, onRead, onPolicy, onAccess, onRename, onDelete }: { base: BaseRow; onRead: () => void; onPolicy: () => void; canEdit: boolean; isOwner: boolean; onAccess: () => void; onRename: () => void; onDelete: () => void }) {
   return (
     <li className={styles.card}>
-      <Link className={styles.open} to="/base/$baseId" params={{ baseId: base.id }}>
+      {base.reader ? <button className={styles.open} onClick={onRead}>
+        <span className={styles.tile} style={{ backgroundColor: base.color }} aria-hidden="true">{initials(base.name)}</span>
+        <span className="grow"><strong>{base.name}</strong><small>Limited reader</small></span>
+      </button> : <Link className={styles.open} to="/base/$baseId" params={{ baseId: base.id }}>
         <span className={styles.tile} style={{ backgroundColor: base.color }} aria-hidden="true">{initials(base.name)}</span>
         <span className="grow"><strong title={base.name}>{base.name}</strong>
           <small>{base.restricted && "Restricted · "}Created {new Date(base.created_at).toLocaleDateString()}</small>
         </span>
-      </Link>
-      {canEdit && <Menu.Root>
+      </Link>}
+      {canEdit && !base.reader && <Menu.Root>
         <Menu.Trigger className={styles.options} aria-label={`Options for ${base.name}`}><Icon name="dots" /></Menu.Trigger>
         <Popup>
           {isOwner && <Menu.Item onClick={onAccess}><Icon name="user2" />Base access</Menu.Item>}
+          {isOwner && <Menu.Item onClick={onPolicy}><Icon name="user2" />Data policy</Menu.Item>}
           <Menu.Item onClick={onRename}><Icon name="edit" />Rename</Menu.Item>
           {isOwner && <Menu.Item className={styles.danger} onClick={onDelete}><Icon name="trash" />Delete base</Menu.Item>}
         </Popup>

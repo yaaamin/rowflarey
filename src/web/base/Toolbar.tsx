@@ -2,19 +2,27 @@ import { Combobox } from "../Combobox";
 // View toolbar: hide fields, filter, sort, row height, search, export.
 import { useEffect, useRef, useState } from "react";
 import type { FilterSpec, GroupLevel, SortSpec, View } from "../../shared/types";
-import type { BaseClient } from "./client";
+import { type BaseClient, useChannel } from "./client";
 import { del, get, post } from "../api";
 import { toast, toastError } from "../toast";
 import { Button, confirmDialog, copyText, FieldIcon, Icon, Popover, Spinner } from "../ui";
 import { FilterEditor } from "./FilterEditor";
+import { usePreference } from "../preferences";
+
+export function useRowHeight(client: BaseClient, view: View) {
+  const [height, setHeight] = usePreference(`${client.info.me.id}:${client.baseId}:${view.id}:height`, view.config.rowHeight ?? "short");
+  return [height === "medium" || height === "tall" ? height : "short", setHeight] as const;
+}
 
 export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { client: BaseClient; view: View; search: string; setSearch: (s: string) => void; onAddRecord?: () => void }) {
   const [open, setOpen] = useState<null | { kind: "hide" | "filter" | "sort" | "height" | "group" | "share"; anchor: HTMLElement }>(null);
+  const [height, setHeight] = useRowHeight(client, view);
   const filters = view.config.filters?.conditions.length ?? 0;
   const sorts = view.config.sorts?.length ?? 0;
   const hidden = view.config.hidden?.length ?? 0;
+  useChannel(client.viewChannel(view.id));
   const st = client.viewState(view.id);
-  const count = st ? st.total ?? st.ids.length : undefined;
+  const count = st?.total;
   const toggle = (kind: "hide" | "filter" | "sort" | "height" | "group" | "share") => (e: React.MouseEvent<HTMLButtonElement>) => {
     // React clears currentTarget after dispatch; state updaters can run later,
     // especially when an outside mousedown has just dismissed another panel.
@@ -31,12 +39,24 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
           <Button small variant="ghost" icon="filter" className={filters ? "active" : ""} onClick={toggle("filter")}>{filters ? `${filters} filter${filters > 1 ? "s" : ""}` : "Filter"}</Button>
           <Button small variant="ghost" icon="sort" className={sorts ? "active" : ""} onClick={toggle("sort")}>{sorts ? `Sorted by ${sorts}` : "Sort"}</Button>
           {view.type === "grid" && <Button small variant="ghost" icon="table" className={view.config.groups?.length ? "active" : ""} onClick={toggle("group")}>{view.config.groups?.length ? `Grouped by ${view.config.groups.length}` : "Group"}</Button>}
-          {view.type === "grid" && <Button small variant="ghost" icon="rowHeight" onClick={toggle("height")} aria-label="Row height" />}
+          {view.type === "grid" && <Button small variant="ghost" icon="rowHeight" onClick={toggle("height")} aria-label="Row height on this device" title="Row height on this device" />}
           <div className="grow" />
-          {count !== undefined && <span className="muted small toolbar-count">{count.toLocaleString()} record{count === 1 ? "" : "s"}</span>}
+          {st?.pageStart !== undefined && (st.nextCursor || st.pageStart > 0) ? (
+            <>
+              {st.pageStart > 0 && <Button small variant="ghost" disabled={st.loading} onClick={() => client.queryView(view.id)}>First page</Button>}
+              <span className="muted small toolbar-count">
+                {st.pageStart + 1} to {st.pageStart + st.ids.length}{count !== undefined ? ` of ${count.toLocaleString()}` : st.countPending ? ", counting..." : ""}
+              </span>
+              {st.nextCursor && <Button small variant="ghost" disabled={st.loading} onClick={() => client.loadMore(view.id)}>Next page</Button>}
+            </>
+          ) : st?.nextCursor ? (
+            <Button small variant="ghost" disabled={st.loading} onClick={() => client.loadMore(view.id)}>
+              {st.loading ? "Loading..." : "Load more"} · {st.ids.length.toLocaleString()} loaded{st.countPending ? ", counting..." : count !== undefined ? ` of ${count.toLocaleString()}` : ""}
+            </Button>
+          ) : count !== undefined && <span className="muted small toolbar-count">{count.toLocaleString()} record{count === 1 ? "" : "s"}</span>}
           <SearchBox value={search} onChange={setSearch} />
           <Button small variant="ghost" icon="link" onClick={toggle("share")}>Share view</Button>
-          <a className="btn btn-sm btn-ghost" href={`/api/bases/${client.baseId}/export.csv?tableId=${view.tableId}&viewId=${view.id}&name=${encodeURIComponent(client.table(view.tableId)?.name ?? "export")}`} title="Download CSV">
+          <a className="btn btn-sm btn-ghost" href={`/api/bases/${client.baseId}/export.csv?tableId=${view.tableId}&viewId=${view.id}&name=${encodeURIComponent(client.table(view.tableId)?.name ?? "export")}`} aria-label="Download CSV" title="Download CSV">
             <Icon name="download" size={14} />
           </a>
         </>
@@ -49,8 +69,8 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
       {open?.kind === "height" && (
         <Popover anchor={open.anchor} onClose={() => setOpen(null)} className="menu">
           {(["short", "medium", "tall"] as const).map(h => (
-            <button key={h} className="menu-item" onClick={() => { client.updateViewConfig(view.id, { rowHeight: h }); setOpen(null); }}>
-              {(view.config.rowHeight ?? "short") === h ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />} {h[0].toUpperCase() + h.slice(1)}
+            <button key={h} className="menu-item" onClick={() => { setHeight(h); setOpen(null); }}>
+              {height === h ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />} {h[0].toUpperCase() + h.slice(1)}
             </button>
           ))}
         </Popover>
@@ -117,12 +137,16 @@ function SharePanel({ client, view, anchor, onClose }: { client: BaseClient; vie
 function SearchBox({ value, onChange }: { value: string; onChange: (s: string) => void }) {
   const [draft, setDraft] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => setDraft(value), [value]);
+  useEffect(() => {
+    setDraft(value);
+    return () => clearTimeout(timer.current);
+  }, [value]);
   return (
     <label className="search-box">
       <Icon name="search" size={14} />
       <input
         value={draft}
+        aria-label="Search records"
         placeholder="Search"
         onChange={e => {
           setDraft(e.target.value);
@@ -130,7 +154,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (s: string) =
           const v = e.target.value;
           timer.current = setTimeout(() => onChange(v), 250);
         }}
-        onKeyDown={e => e.key === "Escape" && (setDraft(""), onChange(""))}
+        onKeyDown={e => e.key === "Escape" && (clearTimeout(timer.current), setDraft(""), onChange(""))}
       />
     </label>
   );
@@ -164,39 +188,42 @@ function HidePanel({ client, view, anchor, onClose }: { client: BaseClient; view
 
 function FilterPanel({ client, view, anchor, onClose }: { client: BaseClient; view: View; anchor: HTMLElement; onClose: () => void }) {
   const [spec, setSpec] = useState<FilterSpec>(view.config.filters ?? { conjunction: "and", conditions: [] });
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const update = (next: FilterSpec, delay = 0) => {
-    setSpec(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => client.updateViewConfig(view.id, { filters: next }, 300), delay);
-  };
+  const apply = () => { client.updateViewConfig(view.id, { filters: spec }); onClose(); };
   return (
     <Popover anchor={anchor} onClose={onClose} width={560}>
-      <FilterEditor fields={client.fields(view.tableId)} spec={spec} onChange={update} emptyText="No filters applied to this view." />
+      <FilterEditor fields={client.fields(view.tableId)} spec={spec} onChange={next => setSpec(next)} emptyText="No filters applied to this view." />
+      <ViewActions shared={client.canEditSchema} apply={apply} cancel={onClose} />
     </Popover>
   );
 }
 
 function SortPanel({ client, view, anchor, onClose }: { client: BaseClient; view: View; anchor: HTMLElement; onClose: () => void }) {
   const fields = client.fields(view.tableId).filter(f => f.type !== "pathLookup");
-  const sorts = view.config.sorts ?? [];
-  const set = (next: SortSpec[]) => client.updateViewConfig(view.id, { sorts: next }, 200);
+  const [sorts, set] = useState<SortSpec[]>(view.config.sorts ?? []);
   return (
     <Popover anchor={anchor} onClose={onClose} width={420}>
       {sorts.length === 0 && <p className="muted small" style={{ margin: "4px 4px 10px" }}>Records are in manual order. Drag rows in the grid to reorder.</p>}
       {sorts.map((s, i) => (
         <div key={i} className="filter-row">
-          <Combobox className="input" value={s.fieldId} onValueChange={value => set(sorts.map((x, j) => (j === i ? { ...x, fieldId: value } : x)))} options={[...(fields.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
-          <Combobox className="input" value={s.dir} onValueChange={value => set(sorts.map((x, j) => (j === i ? { ...x, dir: value as "asc" | "desc" } : x)))} options={[{ value: "asc", label: "First to last" }, { value: "desc", label: "Last to first" }]} />
+          <Combobox aria-label={`Sort ${i + 1} field`} className="input" value={s.fieldId} onValueChange={value => set(sorts.map((x, j) => (j === i ? { ...x, fieldId: value } : x)))} options={[...(fields.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
+          <Combobox aria-label={`Sort ${i + 1} direction`} className="input" value={s.dir} onValueChange={value => set(sorts.map((x, j) => (j === i ? { ...x, dir: value as "asc" | "desc" } : x)))} options={[{ value: "asc", label: "First to last" }, { value: "desc", label: "Last to first" }]} />
           <button className="icon-btn" onClick={() => set(sorts.filter((_, j) => j !== i))} aria-label="Remove sort"><Icon name="x" size={14} /></button>
         </div>
       ))}
       <Button small variant="ghost" icon="plus" onClick={() => {
         const unused = fields.find(f => !sorts.some(s => s.fieldId === f.id)) ?? fields[0];
         set([...sorts, { fieldId: unused.id, dir: "asc" }]);
-      }}>Add sort</Button>
+      }} disabled={!fields.length}>Add sort</Button>
+      <ViewActions shared={client.canEditSchema} apply={() => { client.updateViewConfig(view.id, { sorts }); onClose(); }} cancel={onClose} />
     </Popover>
   );
+}
+
+function ViewActions({ shared, apply, cancel }: { shared: boolean; apply: () => void; cancel: () => void }) {
+  return <div className="row view-actions">
+    <Button small onClick={cancel}>Cancel</Button>
+    <Button small variant="primary" onClick={apply}>{shared ? "Save to shared view" : "Apply for this session"}</Button>
+  </div>;
 }
 
 const NOT_GROUPABLE = new Set(["attachment", "longText", "autonumber", "button", "pathLookup"]);
@@ -210,8 +237,8 @@ function GroupPanel({ client, view, anchor, onClose }: { client: BaseClient; vie
       {levels.length === 0 && <div className="muted small" style={{ padding: "2px 2px 8px" }}>Group records by up to 3 fields.</div>}
       {levels.map((g, i) => (
         <div key={i} className="filter-row">
-          <Combobox className="input" value={g.fieldId} onValueChange={value => set(levels.map((x, j) => (j === i ? { ...x, fieldId: value } : x)))} options={[...(options.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
-          <Combobox className="input" value={g.dir} onValueChange={value => set(levels.map((x, j) => (j === i ? { ...x, dir: value as "asc" | "desc" } : x)))} options={[{ value: "asc", label: "First to last" }, { value: "desc", label: "Last to first" }]} />
+          <Combobox aria-label={`Group ${i + 1} field`} className="input" value={g.fieldId} onValueChange={value => set(levels.map((x, j) => (j === i ? { ...x, fieldId: value } : x)))} options={[...(options.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
+          <Combobox aria-label={`Group ${i + 1} direction`} className="input" value={g.dir} onValueChange={value => set(levels.map((x, j) => (j === i ? { ...x, dir: value as "asc" | "desc" } : x)))} options={[{ value: "asc", label: "First to last" }, { value: "desc", label: "Last to first" }]} />
           <button className="icon-btn" aria-label="Remove group" onClick={() => set(levels.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
         </div>
       ))}

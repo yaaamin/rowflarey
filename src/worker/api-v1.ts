@@ -5,7 +5,7 @@ import { permissionLevel } from "../shared/permissions";
 import type { Env } from "./env";
 import type { SortSpec } from "../shared/types";
 import { accessibleBases, baseAccess, HttpError, type AppContext, type Vars } from "./access";
-import { fieldsAfter, fieldsOf, filterIdsByFormula, inCells, loadTable, resolveField, toRecord, unwrap } from "./records";
+import { fieldsAfter, fieldsOf, recordPage, inCells, loadTable, resolveField, toRecord, unwrap } from "./records";
 
 export const apiV1 = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -50,9 +50,10 @@ apiV1.get("/bases/:base/tables", async c => {
 apiV1.get("/:base/:table", async c => {
   const x = await ctx(c as AppContext, false);
   const q = c.req.queries();
-  const pageSize = Math.min(MAX_PAGE, Math.max(1, Number(c.req.query("pageSize") ?? MAX_PAGE)));
-  const maxRecords = c.req.query("maxRecords") ? Number(c.req.query("maxRecords")) : Infinity;
-  const offset = Number(c.req.query("offset") ?? "0") || 0;
+  const pageSize = Number(c.req.query("pageSize") ?? MAX_PAGE);
+  const maxRecords = Number(c.req.query("maxRecords") ?? Number.MAX_SAFE_INTEGER);
+  const offset = Number(c.req.query("offset") ?? 0);
+  if (![pageSize, maxRecords, offset].every(n => Number.isSafeInteger(n) && n >= 0) || !pageSize) throw new HttpError(422, "Invalid pagination parameters");
   const viewKey = c.req.query("view");
   const view = viewKey ? x.schema.views.find(v => v.tableId === x.table.id && (v.id === viewKey || v.name === viewKey)) : undefined;
   if (viewKey && !view) throw new HttpError(404, `View ${viewKey} not found`);
@@ -64,13 +65,12 @@ apiV1.get("/:base/:table", async c => {
   }
   const only = q["fields[]"] ?? q["fields"];
   const onlySet = only ? new Set(only.map(k => resolveField(x.fields, k)?.id).filter((v): v is string => !!v)) : undefined;
-  let ids = unwrap(await x.a.stub.query(x.table.id, { viewId: view?.id, sorts: sorts.length ? sorts : undefined, limit: 0 })).ids;
-  const formula = c.req.query("filterByFormula");
-  if (formula) ids = await filterIdsByFormula(x, ids, formula);
-  if (Number.isFinite(maxRecords)) ids = ids.slice(0, maxRecords);
-  const pageIds = ids.slice(offset, offset + pageSize);
-  const rows = unwrap(await x.a.stub.rows(x.table.id, pageIds));
-  const next = offset + pageSize < ids.length ? String(offset + pageSize) : undefined;
+  const limit = Math.min(MAX_PAGE, pageSize, maxRecords - offset);
+  if (limit <= 0) return c.json({ records: [] });
+  const { rows, partial } = await recordPage(x, {
+    viewId: view?.id, sorts: sorts.length ? sorts : undefined, offset, limit, count: "defer",
+  }, c.req.query("filterByFormula"));
+  const next = partial && offset + limit < maxRecords ? String(offset + limit) : undefined;
   return c.json({ records: rows.map(r => toRecord(r, x.fields, x.members, x.origin, x.byId, onlySet)), ...(next ? { offset: next } : {}) });
 });
 

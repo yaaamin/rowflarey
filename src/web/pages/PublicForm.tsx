@@ -111,6 +111,9 @@ export function FormResponse({ form, context, onSubmit }: {
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState<number | null>(null);
   const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (done) card.current?.querySelector<HTMLElement>(".pf-success")?.focus();
+  }, [done]);
   const fields = form.fields.filter(f => f.type !== "user");
   const pages: (FormDef["fields"][number] | FormTextBlock)[] = [...form.fields];
   for (const block of form.blocks ?? []) pages.splice(block.position, 0, block);
@@ -253,7 +256,7 @@ export function FormResponse({ form, context, onSubmit }: {
           {form.companyName}
         </div>}
         {done ? (
-          <div className="pf-done pf-success" role="status">
+          <div className="pf-done pf-success" role="status" tabIndex={-1}>
             <span className="pf-check"><Icon name="check" size={26} /></span>
             <h1 style={{ fontSize: 20 }}>{form.title}</h1>
             <p>{form.successText}</p>
@@ -285,7 +288,7 @@ export function FormResponse({ form, context, onSubmit }: {
               );
               return (
               <div key={f.id} id={`pf-${f.id}`} className={"pf-field" + (errors[f.id] ? " invalid" : "")} role="group" tabIndex={-1} {...motion}
-                aria-labelledby={`pf-${f.id}-label`} aria-describedby={f.help ? `pf-${f.id}-help` : undefined}>
+                aria-labelledby={`pf-${f.id}-label`} aria-invalid={!!errors[f.id]} aria-describedby={[f.help && `pf-${f.id}-help`, errors[f.id] && `pf-${f.id}-error`].filter(Boolean).join(" ") || undefined}>
                 <div className="pf-label" id={`pf-${f.id}-label`}>
                   {f.name}{f.required && <span className="pf-req" aria-label="required">*</span>}
                 </div>
@@ -302,7 +305,7 @@ export function FormResponse({ form, context, onSubmit }: {
                 ) : <FieldValueEditor compact field={{ ...f, tableId: "", ord: "" }} value={values[f.id]} ctx={editorContext(f.id)}
                   onChange={(v, opts) => { if (!opts?.typecast) setAnswer(f.id, v); }} />}
                 {steps && f.type === "longText" && !last && <span className="pf-key-hint">Shift + Enter for a new line</span>}
-                {errors[f.id] && <div className="err" role="alert">{errors[f.id]}</div>}
+                {errors[f.id] && <div id={`pf-${f.id}-error`} className="err" role="alert">{errors[f.id]}</div>}
               </div>
               );
             })}

@@ -1,4 +1,5 @@
 import { Combobox } from "../Combobox";
+import { useAppearance } from "../preferences";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, del, get, getConfig, patch, post, type Me, type WorkspaceInfo } from "../api";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -38,7 +39,9 @@ export default function Settings({ tab }: { tab: string }) {
   const navigate = useNavigate();
   const { ws: wsParam } = settingsRoute.useSearch();
   const [me, setMe] = useState<Me | null>(null);
+  const { choice, setChoice } = useAppearance(me?.user?.id);
   const [billing, setBilling] = useState(false);
+  const [oidc, setOidc] = useState(false);
   const [passwords, setPasswords] = useState(true);
   const tabs = TABS.filter(t => (t.id !== "billing" || billing) && (!["instance", "directory"].includes(t.id) || me?.user?.instanceAdmin));
   const active: Tab = tabs.some(t => t.id === tab) ? (tab as Tab) : "account";
@@ -54,7 +57,8 @@ export default function Settings({ tab }: { tab: string }) {
     getConfig()
       .then(c => {
         setBilling(c.billing);
-        setPasswords(c.emailAuth === "password");
+        setOidc(!!c.oidc);
+        setPasswords(!c.oidc && c.emailAuth === "password");
       })
       .catch(toastError);
   }, []);
@@ -86,10 +90,20 @@ export default function Settings({ tab }: { tab: string }) {
             </div>
           )}
           {active === "account" && <Account me={me} onSaved={reload} passwords={passwords} />}
+          {active === "account" && <section className="card section">
+            <h2>Appearance</h2>
+            <label className="narrow">Theme on this device
+              <select className="input" value={choice} onChange={e => setChoice(e.target.value)}>
+                <option value="system">Use system setting</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+          </section>}
           {active === "account" && <Sessions />}
           {active === "tokens" && <Tokens workspaces={me.workspaces} />}
           {active === "instance" && <InstanceAccess />}
-          {active === "directory" && me.user.instanceAdmin && <InstanceDirectory user={me.user} passwords={passwords} reload={reload} />}
+          {active === "directory" && me.user.instanceAdmin && <InstanceDirectory oidc={oidc} user={me.user} passwords={passwords} reload={reload} />}
           {WS_TABS.includes(active) && !ws && <div className="page-note">You are not a member of any workspace.</div>}
           {active === "members" && ws && <Members key={ws.id} ws={ws} meId={me.user.id} onChanged={reload} />}
           {active === "email" && ws && <MailSettings key={ws.id} ws={ws} />}

@@ -14,10 +14,10 @@ Rowflare is one Cloudflare Worker plus one Durable Object class.
 browser ──HTTP──▶ Worker (auth, routing, REST API, assets) ──RPC──▶ Base Durable Object (one per base)
    ▲                         │                                         │  SQLite: tables, fields, views, rows
    └────── WebSocket ────────┴─────────────────────────────────────────┘  alarm: batch jobs
-                             D1: users, workspaces, members, tokens      R2: attachments
+                             D1: users, workspaces, members, tokens      R2 or S3: attachments
 ```
 
-- **Worker** (`src/worker/index.ts`): sessions and personal access tokens, workspaces and roles in D1, the REST API, file uploads to R2, public forms, the hosting extension point (see below), and the static web app.
+- **Worker** (`src/worker/index.ts`): sessions and personal access tokens, workspaces and roles in D1, the REST API, file uploads through `src/worker/attachments.ts`, public forms, the hosting extension point (see below), and the static web app.
 - **Base Durable Object** (`src/worker/base-do.ts`, engine in `src/worker/base/store.ts`): owns all data of one base in its private SQLite database, applies every write, recomputes dependent fields, pushes changes to connected clients over WebSocket Hibernation, and runs long jobs from its alarm.
 - **Web app** (`src/web`): React with Glide Data Grid (canvas, virtual scrolling) for the grid.
 
@@ -66,9 +66,33 @@ The response contains a job ID. Use `GET /api/bases/:base/jobs/bulk/:id` for pro
 
 `src/shared/formula` is a dependency-free parser and evaluator for Airtable's formula language (81 functions), shared by the server and the browser (the field editor validates as you type). Formulas are stored with field ids (`{fldXXXX}`) and shown with names, so renaming a field never breaks a formula. HyperFormula was not used because of its GPL / commercial license.
 
+## Browser state
+
+`src/web/base/client.ts` exposes one `BaseClient` per open base. `clientState.ts` uses TanStack Query Core for base metadata only. `useBase` subscribes to metadata. Record views subscribe by table and view, and the toolbar subscribes to the view result. `baseSync.ts` handles WebSocket retries, sequence checks, presence and connection changes. A cursor update notifies the presence display and grid without notifying the base shell.
+
+`RecordWindows` groups row payloads into at most ten windows of 200 rows across tables. The grid requests visible rows and up to 200 following rows. The cache evicts the least recently used window first and limits serialized row payloads to 16 MiB. One oversized row can remain alone. `client.diagnostics()` reports window count, row count, UTF-8 payload bytes and render counters. The byte count excludes ID lists, group keys, history, drafts and JavaScript object overhead.
+
+Each view shares identical pending queries. A replacement query aborts the previous page, count, summaries and unscheduled reads. Pending edits overlay confirmed revisions. Disconnects keep the current text draft and its original revision in the editor. The client does not queue offline writes. Access loss clears local state before navigation.
+
+## Record windows
+
+`POST /api/bases/:base/query` accepts `limit` for hydrated rows and `idsLimit` for IDs. Both have a ceiling of 2,000. The default `limit` is 200. By default the ID limit matches the row limit, except that `limit: 0` requests up to 2,000 IDs without rows. The server reads one extra ID to detect another page. It returns group keys in ID order.
+
+Use `nextCursor` as `cursor` with the same query for adjacent pages. Send a zero-based `offset` without a cursor for a jump. The base keeps up to 512 page boundaries subject to a budget of one million characters of query keys. SQLite seeks past the closest earlier boundary, or uses `OFFSET` on a cold jump. The ordering ends with `ord, id`. A cursor belongs to the caller's access context, query and base change sequence. Schema invalidation, eviction or a restart can also invalidate it. HTTP 409 requires a fresh query.
+
+The default count is exact. `count: "defer"` omits `total` and sets `countPending` when another scan is necessary. Request `count: "only"` with the returned cursor for an exact total over the entire query. The gallery retains the loaded ID prefix. Calendar, timeline and board views render one page at a time because they inspect every displayed row.
+
+`GridView.tsx` owns record navigation, query selection and collapse state. `GlideGrid.tsx` translates canvas events into record operations. The grid requests `grid: true` and uses the exact count as its extent once available. `GridWindows` resolves zero-based offsets against the returned base change sequence, `snapshot`. It caches ten ID pages of 200 records per view and prioritizes visible pages for retention. The view also retains the initial IDs for width sampling. The server rejects a changed sequence with HTTP 409. The client refreshes the query rather than retrying a write against different positions.
+
+Grouped grids request ordered leaf counts on the initial query. SQLite groups by the same keys used for display. The server rejects outlines above 10,000 leaves or one million serialized key characters. `gridGroups.ts` indexes header and record spans. A collapsed span still contributes to query offsets. Record numbers include collapsed records but exclude headers. Go to row focuses a collapsed record's header. Open record opens the editor regardless of collapse state.
+
+Range operations resolve IDs before writing and skip headers. Interactive ranges have limits of 2,000 rows and 100,000 cells. The record editor and range edits use the existing revision and undo checks. Select all matching includes collapsed records. It can clear one field through a bulk job with the selected filters, search, snapshot, expected count and up to 2,000 excluded IDs. A changed sequence or count stops submission. Bulk jobs do not enter the undo history.
+
+Public v1 keeps decimal string offsets and a maximum page size of 100. The base evaluates `filterByFormula` before counting matches toward the offset. It stops after one additional match for REST. MCP requests an exact count and scans through the last match. Unindexed sorts, path filters and selective formulas can still cost a full scan. The page size bounds output, not CPU time.
+
 ## Aggregation
 
-`BaseStore.aggregate` (`src/worker/base/aggregate.ts`) answers grouped counts, sums, averages, minimums and maximums for the MCP `aggregate` tool. It reuses the view query (filters as SQL) for the matching ids, then folds rows in 1,000-row batches inside the Durable Object, so only the groups leave it. There is no SQL `GROUP BY` over the row JSON, for the same reason there are no expression indexes. Multi-value cells (multiple select, links, users) count a record once per value; at most 1,000 groups are returned.
+`BaseStore.aggregate` (`src/worker/base/aggregate.ts`) answers grouped counts, sums, averages, minimums and maximums for the MCP `aggregate` tool. It reuses the view query (filters as SQL) for the matching ids, then folds rows in 1,000-row batches inside the Durable Object, so only the groups leave it. Unlike the grid outline, this aggregate path does not use SQL `GROUP BY` over the row JSON. Multi-value cells (multiple select, links, users) count a record once per value; at most 1,000 groups are returned.
 
 Date windows (`QueryInput.range`) compute each record's span in SQL (the date part of the start; the end field, or start plus duration, as the end; an end before the start counts as the start) and keep the records that overlap the window, so calendars and timelines load only what is visible. Grid grouping orders rows by the group fields first and returns each row's group keys; group summaries use `aggregate` with `fanOut: false`, whose keys are the same text, so the client joins them to header rows directly.
 
@@ -139,7 +163,7 @@ Counting and enforcing stays here, with the numbers from the plan:
 
 - Bases: counted in D1 when a base is created (also from a template or an Airtable import).
 - Records: the base's Durable Object checks its total row count in `createRows`, so one record, a paste, a CSV or Airtable import, an automation step, a form, the REST API and MCP are limited the same way; a write over the limit fails as a whole. Linked records that typecast creates count too (a field conversion leaves names unlinked past the limit, since its batches cannot be refused halfway). The app asks `POST /api/bases/:base/rows/check` before a CSV import or a paste that adds records, so those are refused before anything is written. The empty rows of a new table are not limited, so a full base can still get a table.
-- Attachments: `workspace_storage` in D1. An upload checks and adds its size, and the base records the file with the size R2 reported (`_files`), since sizes in cells come from clients. The hourly cron recounts every workspace: a file counts once while any cell refers to it, and for a day after upload even if it was never attached. Removed files free space at the next recount. The sweep waits for seven days without a reference in a live cell or a recoverable deleted record. Uploads made during a recount are kept.
+- Attachments: `workspace_storage` in D1. An upload checks and adds its size, and the base records the file with the size the attachment store reported (`_files`), since sizes in cells come from clients. The hourly cron recounts every workspace: a file counts once while any cell refers to it, and for a day after upload even if it was never attached. Removed files free space at the next recount. The sweep waits for seven days without a reference in a live cell or a recoverable deleted record. Uploads made during a recount are kept.
 - Automation runs: per base, the base's monthly counter; per workspace, `workspace_usage` in D1, written by each base's alarm about a second after runs are queued and read by a base with automations before each write, webhook and alarm. Runs that other bases queued in that last second are not seen yet, so a workspace can go slightly over. Runs over the limit are recorded as skipped.
 - Workers AI: `ai_usage` in D1 against the plan's `workersAiCalls`.
 
@@ -184,5 +208,5 @@ Still to measure on production: cold start after eviction, queueing when many us
 ## Limits
 
 - Designed for up to 50,000 rows per base (Airtable Team) with 125,000 rows supported (Airtable Business); ad hoc filters on 125,000 rows take roughly 0.4 to 0.8 s.
-- A Durable Object holds up to 10 GB; attachments are stored in R2, not in the base.
+- A Durable Object holds up to 10 GB; attachments are stored in R2 or [external S3 storage](self-hosting.md#external-attachment-storage), not in the base.
 - The Workers Free plan runs Rowflare for $0, but its 10 ms CPU per request and 5 million SQLite rows read per day are exhausted by about 100 filters a day on a 50,000-row base, so the Workers Paid plan is recommended for a team.

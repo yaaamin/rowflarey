@@ -1,6 +1,7 @@
 import { createExecutionContext, env, runDurableObjectAlarm, runInDurableObject, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import worker from "../../src/worker/index";
+import { attachments } from "../../src/worker/attachments";
 import { DEFAULT_HOSTING, clearPlanCache, setHosting, type PlanLimits } from "../../src/worker/hosting";
 import type { BaseDO } from "../../src/worker/base-do";
 import { addUpload, recountStorage, storageUsed } from "../../src/worker/limits";
@@ -237,9 +238,9 @@ describe("attachment storage", () => {
     expect(await storageUsed(env, o.ws)).toBe(900);
     await recountStorage(env, Date.now() + 2 * day);
     expect(await storageUsed(env, o.ws)).toBe(0);
-    expect(await env.FILES.head(a.key)).not.toBeNull();
+    expect(await attachments(env).head(a.key)).not.toBeNull();
     await recountStorage(env, Date.now() + 10 * day);
-    expect(await env.FILES.head(a.key)).toBeNull();
+    expect(await attachments(env).head(a.key)).toBeNull();
   });
 
   it("one recount covers every workspace, more than a batch of them", async () => {
@@ -267,7 +268,7 @@ describe("attachment storage", () => {
     expect(await storageUsed(env, o.ws)).toBe(0);
     await put([a]);
     await recountStorage(env, Date.now() + 10 * 86_400_000);
-    expect(await env.FILES.head(a.key)).not.toBeNull();
+    expect(await attachments(env).head(a.key)).not.toBeNull();
     expect(await storageUsed(env, o.ws)).toBe(300);
   });
 });

@@ -5,7 +5,7 @@ import { api, get } from "../api";
 import { Button, Modal, Spinner } from "../ui";
 import { ErrorLine, Submit, useAction } from "./formParts";
 
-interface Access { restricted: boolean; members: Member[]; userIds: string[] }
+interface Access { enterprise?: boolean; restricted: boolean; members: Member[]; userIds: string[] }
 
 export function BasePrivacy({ base, close, saved }: { base: BaseRow; close: () => void; saved: (restricted: boolean) => void }) {
   const path = `/api/bases/${base.id}/access`;
@@ -23,13 +23,13 @@ export function BasePrivacy({ base, close, saved }: { base: BaseRow; close: () =
       void action.run(async () => {
         const { restricted, userIds } = settings;
         await api("PUT", path, { restricted, userIds: restricted ? userIds : [] });
-        saved(restricted);
+        saved(restricted || !!settings.enterprise);
         close();
       });
     }}>
       <strong>{base.name}</strong>
       <label><input type="checkbox" checked={settings.restricted} onChange={e => setSettings({ ...settings, restricted: e.target.checked })} /> Restrict this base</label>
-      <p>Workspace owners always have access. Other selected members keep their workspace role. Restricting a base pauses public views, forms and incoming webhooks. Removing the restriction reactivates existing links.</p>
+      {settings.enterprise ? <p>The data policy remains active. This allowlist can further restrict readers. It cannot grant full access.</p> : <p>Workspace owners always have access. Other selected members keep their workspace role. Restricting a base pauses public views, forms and incoming webhooks. Removing the restriction reactivates existing links.</p>}
       {settings.restricted && <fieldset className="stack"><legend>Allowed members</legend>
         {settings.members.filter(m => m.role !== "owner").map(m => <label key={m.id}>
           <input type="checkbox" checked={settings.userIds.includes(m.id)} onChange={e => setSettings({ ...settings,

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { HttpError, workspaceMembers, type AppContext, type Vars } from "../../access";
 import { newId, syncMembers } from "../../accounts";
-import { verifyPassword } from "../../auth";
+import { strongProvider, verifyPassword } from "../../auth";
 import { checkCode, emailAuthMode } from "../../email-code";
 import type { Env } from "../../env";
 import { requireInstanceAdmin } from "../../instance";
@@ -24,6 +24,12 @@ async function verified<T extends { reason: string; credential: string }>(c: App
   if (!parsed.success) throw new HttpError(400, "Provide a reason, valid action and fresh authentication");
   const actor = c.get("user")!;
   const credential = parsed.data.credential;
+  if (strongProvider(c.env)) {
+    const session = c.get("sessionId")!;
+    const recent = await c.env.DB.prepare("SELECT 1 FROM strong_sessions WHERE session_id=? AND verified_at>?").bind(session, Date.now() - 300000).first();
+    if (!recent) throw new HttpError(403, "Sign in again with OpenID Connect before this action");
+    return { actor: actor.id, session, data: parsed.data };
+  }
   const valid = emailAuthMode(c.env) === "code"
     ? await checkCode(c.env, actor.email, credential)
     : await verifyPassword(credential, await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(actor.id).first<string>("password_hash"));

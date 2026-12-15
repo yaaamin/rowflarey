@@ -38,7 +38,7 @@ interface RunRow {
 
 export interface RunRecord extends AutomationRun {
   /** The definition when the run was queued; later edits do not change it. */
-  snapshot: { name: string; config: AutomationConfig };
+  snapshot: { name: string; config: AutomationConfig; version?: number | null };
   /** Whole outputs of finished steps whose logged output was cut, so a resumed run sees them complete. */
   resume?: Record<string, StepOutput>;
 }
@@ -62,7 +62,7 @@ export interface RunPatch {
   startedAt?: number | null;
   finishedAt?: number | null;
   /** A new definition for the run (run again after the automation was fixed). */
-  snapshot?: { name: string; config: AutomationConfig };
+  snapshot?: RunRecord["snapshot"];
   resume?: Record<string, StepOutput> | null;
   trigger?: TriggerInfo;
 }
@@ -192,6 +192,8 @@ export class AutomationRepo {
 
   apply(actor: Actor, op: AutomationOp, now: number): { id?: string } {
     const sql = this.store.sql;
+    // Grants pin a version. Two edits in the same millisecond must not share one.
+    if (op && "id" in op) now = Math.max(now, (this.get(op.id).updatedAt ?? 0) + 1);
     switch (op?.op) {
       case "create": {
         if (this.all().length >= LIMITS.automations) throw new UserError(`A base holds at most ${LIMITS.automations} automations`);
@@ -286,6 +288,7 @@ export class AutomationRepo {
     return {
       id: r.id,
       automationId: r.automation_id,
+      executionIdentity: `auto:${r.automation_id}`,
       status: r.status as RunStatus,
       test: !!r.test,
       trigger: JSON.parse(r.trigger_info),
@@ -306,7 +309,7 @@ export class AutomationRepo {
   insertRun(r: NewRun, prune = true): number {
     const id = this.store.one<{ id: number }>(
       "INSERT INTO _auto_runs (automation_id, status, test, snapshot, trigger_info, chain, error, created_at, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-      r.automation.id, r.status, r.test ? 1 : 0, JSON.stringify({ name: r.automation.name, config: r.automation.config }), JSON.stringify(r.trigger), JSON.stringify(r.chain),
+      r.automation.id, r.status, r.test ? 1 : 0, JSON.stringify({ name: r.automation.name, config: r.automation.config, version: r.automation.updatedAt }), JSON.stringify(r.trigger), JSON.stringify(r.chain),
       r.error ?? null, r.now, r.status === "running" ? r.now : null, r.status === "skipped" ? r.now : null,
     )!.id;
     if (prune) this.prune(r.automation.id, r.now);

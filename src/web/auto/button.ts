@@ -13,7 +13,7 @@ export async function runButtonField(client: BaseClient, field: Field, recordId:
   const key = `${field.id}:${recordId}`;
   if (client.buttonBusy.has(key)) return;
   client.buttonBusy.add(key);
-  client.emit();
+  client.tableChannel(field.tableId).notify();
   try {
     const r = await runButton(client.baseId, id, recordId, field.tableId);
     if (r.status === "succeeded") toast(`${info.name}: done`);
@@ -22,6 +22,6 @@ export async function runButtonField(client: BaseClient, field: Field, recordId:
     toastError(e);
   } finally {
     client.buttonBusy.delete(key);
-    client.emit();
+    client.tableChannel(field.tableId).notify();
   }
 }

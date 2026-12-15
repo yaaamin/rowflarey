@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { Field } from "../../src/shared/types";
-import { buildRows, groupCells, headerLabel, pathOf, summaryText, existingPaths } from "../../src/web/base/gridGroups";
+import { gridLayout, groupCells, headerLabel, pathOf, summaryText } from "../../src/web/base/gridGroups";
 
 const field = (id: string, type: Field["type"], options: Field["options"] = {}): Field => ({ id, tableId: "tbl", name: id, type, options, ord: "a0" });
 const status = field("fStatus", "singleSelect", { choices: [{ id: "selA", name: "Todo", color: "#eee" }, { id: "selB", name: "Done", color: "#eee" }] });
 const tags = field("fTags", "multiSelect", { choices: [{ id: "selX", name: "Red", color: "#eee" }, { id: "selY", name: "Blue", color: "#eee" }] });
-const ids = [1, 2, 3, 4];
-const keys = [["a", "x"], ["a", "y"], ["b", "x"], [null, null]];
-const shape = (rows: ReturnType<typeof buildRows>) => rows.map(r => (r.kind === "header" ? `H${r.level}:${r.keys.join("/")}:${r.count}` : `R${r.id}`));
+const outline = [["a", "x"], ["a", "y"], ["b", "x"], [null, null]].map(keys => ({ keys, count: 1 }));
+function shape(collapsed: string[]) {
+  const layout = gridLayout(4, outline, new Set(collapsed));
+  return Array.from({ length: layout.length }, (_, y) => {
+    const h = layout.at(y)?.header;
+    return h ? `H${h.level}:${h.keys.join("/")}:${h.count}` : `R${layout.position(y)! + 1}`;
+  });
+}
 
-describe("buildRows", () => {
+describe("gridLayout", () => {
   it("interleaves headers at each level with counts", () => {
-    expect(shape(buildRows(ids, keys, 2, new Set()))).toEqual([
+    expect(shape([])).toEqual([
       "H0:a:2", "H1:a/x:1", "R1", "H1:a/y:1", "R2",
       "H0:b:1", "H1:b/x:1", "R3",
       "H0::1", "H1:/:1", "R4",
@@ -19,20 +24,23 @@ describe("buildRows", () => {
   });
 
   it("collapsing a parent hides nested headers and records", () => {
-    expect(shape(buildRows(ids, keys, 2, new Set([pathOf(["a"])])))).toEqual(["H0:a:2", "H0:b:1", "H1:b/x:1", "R3", "H0::1", "H1:/:1", "R4"]);
+    expect(shape([pathOf(["a"])])).toEqual(["H0:a:2", "H0:b:1", "H1:b/x:1", "R3", "H0::1", "H1:/:1", "R4"]);
   });
 
   it("collapsing a nested group hides only its records", () => {
-    expect(shape(buildRows(ids, keys, 2, new Set([pathOf(["a", "x"])])))).toEqual(["H0:a:2", "H1:a/x:1", "H1:a/y:1", "R2", "H0:b:1", "H1:b/x:1", "R3", "H0::1", "H1:/:1", "R4"]);
+    expect(shape([pathOf(["a", "x"])])).toEqual(["H0:a:2", "H1:a/x:1", "H1:a/y:1", "R2", "H0:b:1", "H1:b/x:1", "R3", "H0::1", "H1:/:1", "R4"]);
   });
 
-  it("uses only the requested number of levels", () => {
-    expect(shape(buildRows(ids, keys, 1, new Set()))).toEqual(["H0:a:2", "R1", "R2", "H0:b:1", "R3", "H0::1", "R4"]);
+  it("maps a distant row to its collapsed header", () => {
+    const layout = gridLayout(125000, [{ keys: ["a"], count: 120000 }, { keys: ["b"], count: 5000 }], new Set([pathOf(["a"])]));
+    expect(layout.displayIndex(119999)).toBe(0);
+    expect(layout.offsets(0, 4)).toEqual([120000, 120001]);
+    expect(layout.position(layout.displayIndex(124999))).toBe(124999);
   });
 
   it("handles missing keys and an empty list", () => {
-    expect(shape(buildRows([1, 2], [], 1, new Set()))).toEqual(["H0::2", "R1", "R2"]);
-    expect(buildRows([], [], 2, new Set())).toEqual([]);
+    expect(gridLayout(2, undefined, new Set()).offsets(0, 4)).toEqual([0, 1]);
+    expect(gridLayout(0, [], new Set()).length).toBe(0);
   });
 });
 
@@ -78,7 +86,8 @@ describe("summary settings", () => {
 describe("collapsed groups and day keys", () => {
   it("keeps only collapsed paths that still exist", () => {
     const collapsed = new Set([pathOf(["A"]), pathOf(["Gone"]), pathOf(["A", "x"]), pathOf(["A", "old"])]);
-    expect([...existingPaths(collapsed, [["A", "x"], ["B", "y"]], 2)].sort()).toEqual([pathOf(["A"]), pathOf(["A", "x"])].sort());
+    const layout = gridLayout(2, [{ keys: ["A", "x"], count: 1 }, { keys: ["B", "y"], count: 1 }], collapsed);
+    expect([...collapsed].filter(p => layout.paths.has(p))).toEqual([pathOf(["A"]), pathOf(["A", "x"])]);
   });
   it("labels day groups of fields with a time as dates", () => {
     const created = { id: "c", tableId: "t", name: "Created", type: "createdTime", options: {}, ord: "" } as Field;

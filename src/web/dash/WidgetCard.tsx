@@ -23,6 +23,8 @@ interface Props {
   onDrill: (d: Drill) => void;
 }
 
+import { usePalette } from "../preferences";
+
 function theme(): ChartTheme {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
@@ -84,6 +86,7 @@ export function WidgetCard({ client, widget: w, range, preset, editable, preview
   const format = (v: number) => formatMetric(v, w.metric?.fn ?? "count", metricField);
   const drill = (key: GroupKey[], label: string) => q && w.tableId && onDrill({ tableId: w.tableId, query: q, key, title: label ? `${title}: ${label}` : title });
   const charted = w.type === "bar" || w.type === "line" || w.type === "pie";
+  const palette = usePalette(theme);
   const rangeKey = JSON.stringify(range ?? null);
   // The widget re-renders on every client event (cursors, presence); the chart is rebuilt only when its data or settings change.
   const chart = useMemo(() => {
@@ -94,9 +97,9 @@ export function WidgetCard({ client, widget: w, range, preset, editable, preview
     // Empty date buckets are filled only when every group came back in date order; a top N, a pie or a cut-off result is drawn as returned.
     const fill = w.type !== "pie" && q?.sort === "key" && !q.limit && !data.result.truncated;
     const cd = chartData(data.result, { twoLevels: two, bucket, range, fill });
-    const option = chartOption(w, cd, { xField: field(xId), seriesField: field(w.seriesFieldId), bucket, seriesBucket: q?.groupBy?.[1]?.bucket, label: w.metric ? metricLabel(w.metric, metricField) : "", theme: theme(), format });
+    const option = chartOption(w, cd, { xField: field(xId), seriesField: field(w.seriesFieldId), bucket, seriesBucket: q?.groupBy?.[1]?.bucket, label: w.metric ? metricLabel(w.metric, metricField) : "", theme: palette, format });
     return { cd, option, two, bucket };
-  }, [data.result, w, rangeKey, sourceKey, charted, !!problem]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data.result, w, rangeKey, sourceKey, charted, !!problem, palette]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let body: ReactNode;
   if (w.type === "text") body = <div className="widget-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(w.text ?? "") }} />;
@@ -179,7 +182,7 @@ export function WidgetCard({ client, widget: w, range, preset, editable, preview
       <div className="widget-head">
         <span className="widget-title" title={title}>{title}</span>
         {editable && !preview && onMenu && (
-          <button className="icon-btn widget-menu-btn" onClick={e => onMenu(e.currentTarget)} aria-label="Widget options"><Icon name="dots" size={14} /></button>
+          <button className="icon-btn widget-menu-btn" onClick={e => onMenu(e.currentTarget)} aria-label={`Options for ${title || "text widget"}`}><Icon name="dots" size={14} /></button>
         )}
       </div>
       <div className="widget-body">{body}</div>

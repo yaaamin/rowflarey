@@ -67,6 +67,20 @@ it("resumes an exact snapshot and never rewrites a committed batch or a later ma
   expect(resumed.getRow(tableId, later)!.cells[hours.id]).toBe(1);
 }));
 
+it("checks the confirmed count and omits excluded IDs beyond the first grid page", () => withBase("grid-job", async base => {
+  const s = base.store;
+  const { tableId, ids, hours, request } = setup(s, 202);
+  const { snapshot } = s.query(tableId, { grid: true, idsLimit: 1 });
+  const selection = { snapshot: snapshot!, search: "open", exclude: [ids[201]], expected: 202 };
+  const all = { ...request, filters: { conjunction: "and" as const, conditions: [] }, selection };
+  expect(() => s.queue.submit(actor, "session", all)).toThrow(/selection changed/);
+  selection.expected = 201;
+  expect(s.queue.submit(actor, "session", all)?.total).toBe(201);
+  for (let i = 0; i < 3; i++) await s.queue.step(allowed);
+  expect(s.getRow(tableId, ids[200])!.cells[hours.id]).toBe(2);
+  expect(s.getRow(tableId, ids[201])!.cells[hours.id]).toBe(1);
+}));
+
 it("stops on access loss and checks cancellation after the authority lookup", () => withBase("bulk-role", async base => {
   const s = base.store;
   const { tableId, ids, hours, request } = setup(s);

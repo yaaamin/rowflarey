@@ -1,7 +1,7 @@
 // The base workspace: header, table tabs, view sidebar, toolbar and the active view.
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dashboard, View, ViewType } from "../../shared/types";
-import { BaseClient, useBase } from "./client";
+import { BaseClient, useBase, useChannel } from "./client";
 import { ViewToolbar } from "./Toolbar";
 import GridView, { type GridHandlers } from "./GridView";
 import FieldDialog from "./FieldDialog";
@@ -14,6 +14,7 @@ import { workspaceRoute } from "../router";
 import { patch, post } from "../api";
 import { toast, toastError } from "../toast";
 import { listAutomations } from "../auto/api";
+import { useAppearance, useMedia, usePreference } from "../preferences";
 import "./base.css";
 
 const KanbanView = lazy(() => import("./KanbanView"));
@@ -67,7 +68,7 @@ export default function BasePage({ baseId, tableId, viewId, dashboardId, automat
       </div>
     );
   }
-  if (!client) return <div className="center-page"><Spinner size={24} /></div>;
+  if (!client || client.baseId !== baseId) return <div className="center-page"><Spinner size={24} /></div>;
   return <BaseShell client={client} tableId={tableId} viewId={viewId} dashboardId={dashboardId} automations={automations} automationId={automationId} />;
 }
 
@@ -82,13 +83,25 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
   const dash = dashboardId ? client.dashboard(dashboardId) : undefined;
   const [dashRecord, setDashRecord] = useState<{ tableId: string; id: number } | null>(null);
   const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState<number | null>(routeSearch.record ?? null);
+  const expanded = routeSearch.record ?? null;
+  const setExpanded = useCallback((id: number | null) => {
+    void navigate({ to: ".", search: prev => ({ ...prev, record: id ?? undefined }), replace: true });
+  }, [navigate]);
   const [fieldDialog, setFieldDialog] = useState<{ anchor: DOMRect; fieldId?: string; position?: { afterFieldId?: string; beforeFieldId?: string } } | null>(null);
   const [menu, setMenu] = useState<{ anchor: HTMLElement | DOMRect; items: (MenuItem | "sep")[] } | null>(null);
   const [dialog, setDialog] = useState<"csv" | "airtable" | null>(() => routeSearch.import ?? null);
-  useEffect(() => setExpanded(routeSearch.record ?? null), [routeSearch.record, table?.id]);
   useEffect(() => setDialog(routeSearch.import ?? null), [routeSearch.import]);
-  const [sidebar, setSidebar] = useState(() => window.innerWidth > 900);
+  useAppearance(client.info.me.id);
+  const scope = `${client.info.me.id}:${client.baseId}`;
+  const [favorites, saveFavorites] = usePreference(`${scope}:favorites`, "");
+  const starred = new Set(favorites.split(",").filter(Boolean));
+  const orderedViews = [...views].sort((a, b) => Number(starred.has(b.id)) - Number(starred.has(a.id)));
+  const [desktopSidebar, saveSidebar] = usePreference(`${scope}:sidebar`, "open");
+  const narrow = useMedia("(max-width: 900px)");
+  const [mobileSidebar, setMobileSidebar] = useState(false);
+  const sidebar = narrow ? mobileSidebar : desktopSidebar === "open";
+  const setSidebar = (open: boolean) => narrow ? setMobileSidebar(open) : saveSidebar(open ? "open" : "closed");
+  useEffect(() => setMobileSidebar(false), [narrow, table?.id, dashboardId, automations]);
   const sidebarRef = useRef<HTMLElement>(null);
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
   const viewMainRef = useRef<HTMLElement>(null);
@@ -99,7 +112,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
     // in-flight transform when the user reverses direction quickly.
     sidebarLayoutStart.current = viewMainRef.current?.getBoundingClientRect().left ?? null;
     sidebarLayoutAnimation.current?.cancel();
-    setSidebar(s => !s);
+    setSidebar(!sidebar);
   };
   useLayoutEffect(() => {
     const start = sidebarLayoutStart.current;
@@ -116,8 +129,10 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
     return () => animation.cancel();
   }, [sidebar]);
   useEffect(() => {
-    if (!sidebar && sidebarRef.current?.contains(document.activeElement)) sidebarToggleRef.current?.focus();
-  }, [sidebar]);
+    if (!narrow || !sidebar) return;
+    sidebarRef.current?.querySelector<HTMLButtonElement>('.view-link[aria-current="page"]')?.focus();
+    return () => sidebarToggleRef.current?.focus();
+  }, [sidebar, narrow]);
   const [baseName, setBaseName] = useState(client.info.base.name);
 
   useWorkspaceUrl({
@@ -161,12 +176,12 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
 
   const handlers: GridHandlers = useMemo(
     () => ({
-      onExpand: id => setExpanded(id),
+      onExpand: setExpanded,
       onOpenRecord: (tableId, id) => setDashRecord({ tableId, id }),
       onEditField: (fieldId, anchor) => setFieldDialog({ anchor, fieldId }),
       onInsertField: (anchor, position) => setFieldDialog({ anchor, position }),
     }),
-    [],
+    [setExpanded],
   );
 
   const go = useCallback((tableId: string, viewId?: string) => viewId
@@ -265,6 +280,13 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
       anchor,
       items: [
         {
+          label: starred.has(v.id) ? "Remove from favorites" : "Add to favorites",
+          onClick: () => {
+            if (!starred.delete(v.id)) starred.add(v.id);
+            saveFavorites([...starred].join(","));
+          },
+        },
+        {
           label: "Rename view",
           icon: "edit",
           disabled: !client.canEditSchema,
@@ -293,7 +315,6 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
       ],
     });
 
-  const others = client.presence.filter(p => p.userId !== client.info.me.id).reduce<typeof client.presence>((acc, p) => (acc.some(x => x.userId === p.userId) ? acc : [...acc, p]), []);
   const jobs = schema.jobs ?? [];
   const stale = new Set(jobs.flatMap(j => j.staleFields ?? []));
   const staleNames = schema.fields.filter(f => stale.has(f.id)).map(f => f.name);
@@ -301,7 +322,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
   return (
     <div className="base-page">
       <header className="base-header" style={{ ["--base-color" as string]: client.info.base.color }}>
-        <Link to="/" className="icon-btn home-btn" aria-label="All bases"><Logo size={20} /></Link>
+        <Link to="/" search={{ ws: client.info.base.workspace_id }} className="icon-btn home-btn" aria-label="Workspace bases"><Logo size={20} /></Link>
         <input
           className="base-name"
           value={baseName}
@@ -309,7 +330,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           onChange={e => setBaseName(e.target.value)}
           onBlur={() => {
             if (baseName.trim() && baseName !== client.info.base.name) {
-              patch(`/api/bases/${client.baseId}`, { name: baseName.trim() }).then(() => (client.info.base.name = baseName.trim())).catch(toastError);
+              patch(`/api/bases/${client.baseId}`, { name: baseName.trim() }).then(() => client.rename(baseName.trim())).catch(toastError);
             }
           }}
           onKeyDown={e => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
@@ -327,12 +348,8 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
             )}
           </span>
         )}
-        <span className={"conn-dot" + (client.connected ? " on" : "")} title={client.connected ? "Live" : "Reconnecting"} />
-        <div className="presence">
-          {others.slice(0, 5).map(p => <Avatar key={p.sid} name={p.name} color={p.color} size={26} />)}
-        </div>
-        <button className="icon-btn" onClick={() => client.undo()} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
-        <button className="icon-btn" onClick={() => client.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
+        <LiveStatus client={client} />
+        <HistoryButtons client={client} />
         {client.canEditSchema && (
           <Link to="/base/$baseId/automations" params={{ baseId: client.baseId }} className={"btn btn-sm auto-link" + (automations ? " active" : "")}>
             <Icon name="bolt" size={14} /> Automations
@@ -346,7 +363,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         {!dash && !automations && <button ref={sidebarToggleRef} className="icon-btn sidebar-toggle" onClick={toggleSidebar} aria-label="Toggle views" aria-expanded={sidebar} aria-controls={table ? "view-sidebar" : undefined}><Icon name="menu" /></button>}
         {schema.tables.map(t => (
           <div key={t.id} className={"table-tab" + (!dash && !automations && t.id === table?.id ? " active" : "")}>
-            <button onClick={() => go(t.id)} onContextMenu={e => { e.preventDefault(); tableMenu(e.currentTarget, t.id); }}>{t.name}</button>
+            <button aria-current={!dash && !automations && t.id === table?.id ? "page" : undefined} onClick={() => go(t.id)} onContextMenu={e => { e.preventDefault(); tableMenu(e.currentTarget, t.id); }}>{t.name}</button>
             {!dash && !automations && t.id === table?.id && (
               <button className="tab-menu" onClick={e => tableMenu(e.currentTarget, t.id)} aria-label="Table options"><Icon name="chevron" size={12} /></button>
             )}
@@ -354,7 +371,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         ))}
         {client.dashboards().map(d => (
           <div key={d.id} className={"table-tab dash-tab" + (d.id === dash?.id ? " active" : "")}>
-            <button onClick={() => goDash(d.id)} onContextMenu={e => { e.preventDefault(); dashMenu(e.currentTarget, d); }}><Icon name="chart" size={13} /> {d.name}</button>
+            <button aria-current={d.id === dash?.id ? "page" : undefined} onClick={() => goDash(d.id)} onContextMenu={e => { e.preventDefault(); dashMenu(e.currentTarget, d); }}><Icon name="chart" size={13} /> {d.name}</button>
             {d.id === dash?.id && (
               <button className="tab-menu" onClick={e => dashMenu(e.currentTarget, d)} aria-label="Dashboard options"><Icon name="chevron" size={12} /></button>
             )}
@@ -402,14 +419,14 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           {table && (
             <>
             <div className="view-sidebar-slot" data-open={sidebar} aria-hidden="true" />
-            <aside ref={sidebarRef} id="view-sidebar" className="view-sidebar" aria-label="Views" aria-hidden={!sidebar} {...(!sidebar ? { inert: "" } : {})}>
+            <aside ref={sidebarRef} id="view-sidebar" className="view-sidebar" aria-label="Views" onKeyDown={e => { if (e.key === "Escape" && !menu) { setSidebar(false); sidebarToggleRef.current?.focus(); } }} aria-hidden={!sidebar} {...(!sidebar ? { inert: "" } : {})}>
               <div className="sidebar-title">Views</div>
-              {views.map(v => (
+              {orderedViews.map(v => (
                 <div key={v.id} className={"view-item" + (v.id === view?.id ? " active" : "")}>
-                  <button className="view-link" onClick={() => { go(v.tableId, v.id); if (window.innerWidth <= 900) setSidebar(false); }}>
-                    <Icon name={VIEW_ICONS[v.type]} size={15} /> <span>{v.name}</span>
+                  <button className="view-link" aria-current={view?.id === v.id ? "page" : undefined} onClick={() => { go(v.tableId, v.id); if (window.innerWidth <= 900) setSidebar(false); }}>
+                    <Icon name={VIEW_ICONS[v.type]} size={15} /> <span>{v.name}</span>{starred.has(v.id) && <span role="img" aria-label="Favorite">★</span>}
                   </button>
-                  <button className="icon-btn view-menu" onClick={e => viewMenu(e.currentTarget, v)} aria-label="View options"><Icon name="dots" size={14} /></button>
+                  <button className="icon-btn view-menu" onClick={e => viewMenu(e.currentTarget, v)} aria-label={`Options for ${v.name}`}><Icon name="dots" size={14} /></button>
                 </div>
               ))}
               {client.canEditSchema && (
@@ -426,10 +443,10 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
             </>
           )}
 
-          <main ref={viewMainRef} className="view-main">
+          <main ref={viewMainRef} className="view-main" {...(sidebar && narrow ? { inert: "" } : {})}>
             {view && table ? (
               <>
-                {view.type !== "form" && <ViewToolbar
+                {view.type !== "form" && <ViewToolbar key={view.id}
                   client={client}
                   view={view}
                   search={search}
@@ -482,6 +499,29 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
 }
 
 /** Tells the user when background work (imports, recomputes) finishes. */
+function LiveStatus({ client }: { client: BaseClient }) {
+  useChannel(client.sync.connection);
+  useChannel(client.sync.cursors);
+  useEffect(() => client.trackRender("presence"));
+  const others = client.presence.filter(p => p.userId !== client.info.me.id).reduce<typeof client.presence>((acc, p) => (acc.some(x => x.userId === p.userId) ? acc : [...acc, p]), []);
+  return <>
+    <span className={"conn-dot" + (client.connected ? " on" : "")} title={client.connected ? "Live" : "Reconnecting"} />
+    <div className="presence">
+      {others.slice(0, 5).map(p => <Avatar key={p.sid} name={p.name} color={p.color} size={26} />)}
+    </div>
+  </>;
+}
+
+function HistoryButtons({ client }: { client: BaseClient }) {
+  useChannel(client.history);
+  useChannel(client.pending);
+  return <>
+    {client.pending.size > 0 && <span role="status">Saving...</span>}
+    <button className="icon-btn" disabled={!client.history.canUndo} onClick={() => client.undo()} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
+    <button className="icon-btn" disabled={!client.history.canRedo} onClick={() => client.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
+  </>;
+}
+
 function ToastOnJobs({ client }: { client: BaseClient }) {
   useBase(client);
   const count = client.schema.jobs?.length ?? 0;

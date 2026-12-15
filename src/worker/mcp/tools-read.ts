@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { accessibleBases, baseAccess, type AppContext } from "../access";
 import { permissionLevel } from "../../shared/permissions";
-import { fieldOf, filterIdsByFormula, loadTable, toRecord, unwrap } from "../records";
+import { fieldOf, recordPage, loadTable, toRecord, unwrap } from "../records";
 import type { AggFn, DateBucket } from "../base/aggregate";
 import { describeTable } from "./describe";
 import { guard, truncateRecord, withinBudget } from "./result";
@@ -60,15 +60,13 @@ export function registerReadTools(server: McpServer, c: AppContext) {
     guard(async (args: { baseId: string; table: string; filter?: FilterInput; formula?: string; sort?: SortInput; view?: string; fields?: string[]; limit?: number; offset?: number }) => {
       const t = await loadTable(c, args.baseId, args.table, "read");
       const viewId = args.view ? viewOf(t, args.view).id : undefined;
-      let ids = unwrap(await t.a.stub.query(t.table.id, { viewId, extraFilters: toFilterSpec(t, args.filter), sorts: toSorts(t, args.sort), limit: 0 })).ids;
-      if (args.formula) ids = await filterIdsByFormula(t, ids, args.formula);
       const limit = args.limit ?? 50;
       const offset = args.offset ?? 0;
-      const page = unwrap(await t.a.stub.rows(t.table.id, ids.slice(offset, offset + limit)));
+      const { rows: page, total } = await recordPage(t, { viewId, extraFilters: toFilterSpec(t, args.filter), sorts: toSorts(t, args.sort), limit, offset }, args.formula);
       const only = onlyFields(t, args.fields);
       const { kept: records } = withinBudget(page.map(r => truncateRecord(toRecord(r, t.fields, t.members, t.origin, false, only))));
       const next = offset + records.length;
-      return { records, total: ids.length, ...(next < Math.min(ids.length, offset + limit) || offset + limit < ids.length ? { nextOffset: next } : {}) };
+      return { records, total, ...(next < total! ? { nextOffset: next } : {}) };
     }),
   );
 

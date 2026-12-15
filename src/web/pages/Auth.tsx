@@ -41,7 +41,7 @@ function SignInOptions({ config, invite, next }: { config: AppConfig; invite?: s
           <a key={o.id} className="btn btn-block" href={optionUrl(o.url, invite, next)}>{o.label}</a>
         ))}
       </div>
-      <div className="auth-or">or</div>
+      {!config.oidc && <div className="auth-or">or</div>}
     </>
   );
 }
@@ -119,7 +119,7 @@ function CodeSignIn({ config }: { config: AppConfig }) {
     >
       {error && <div className="page-err auth-error" role="alert">{error}</div>}
       <SignInOptions config={config} next={next} />
-      <CodeForm onDone={() => router.navigate({ href: next })} />
+      {!config.oidc && <CodeForm onDone={() => router.navigate({ href: next })} />}
     </Shell>
   );
 }
@@ -266,7 +266,7 @@ export function Login() {
   const error = signInErrorText(errorCode);
   if (!config) return <div className="center-page"><Spinner size={24} /></div>;
   if (config.setupRequired) return <Navigate to="/setup" replace />;
-  if (config.emailAuth === "code") return <CodeSignIn config={config} />;
+  if (config.oidc || config.emailAuth === "code") return <CodeSignIn config={config} />;
   return (
     <Shell
       title="Log in"
@@ -294,7 +294,7 @@ export function Signup() {
       </Shell>
     );
   }
-  if (config.emailAuth === "code") return <CodeSignIn config={config} />;
+  if (config.oidc || config.emailAuth === "code") return <CodeSignIn config={config} />;
   return (
     <Shell
       title="Create your account"
@@ -358,11 +358,11 @@ export function Invite({ inviteId }: { inviteId: string }) {
       </Shell>
     );
   }
-  if (config.emailAuth === "code") {
+  if (config.oidc || config.emailAuth === "code") {
     return (
       <Shell title={title} subtitle={subtitle}>
         <SignInOptions config={config} invite={inviteId} next={next} />
-        <CodeForm invite={inviteId} onDone={done} />
+        {!config.oidc && <CodeForm invite={inviteId} onDone={done} />}
       </Shell>
     );
   }

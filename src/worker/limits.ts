@@ -1,5 +1,6 @@
 // Usage counted in D1 for plan limits (attachment bytes and monthly counters per workspace), and a workspace's usage against its plan.
 import type { Env } from "./env";
+import { attachments } from "./attachments";
 import { stubFor } from "./access";
 import { planFor, type LimitKey } from "./hosting";
 
@@ -56,7 +57,7 @@ async function recountWorkspace(env: Env, ws: { id: string; since: number }, now
     const scan = await stub.storageScan(now);
     counted += scan.bytes;
     if (scan.sweep.length) {
-      await env.FILES.delete(scan.sweep);
+      await attachments(env).delete(scan.sweep);
       await stub.filesSwept(scan.sweep);
     }
   }

@@ -10,7 +10,7 @@ describe("API documentation", () => {
     expect(spec.paths["/api/v1/{baseId}/{table}"].get).toHaveProperty("operationId");
     expect(spec.paths["/api/v1/{base}/{table}"]).toBeUndefined();
     expect(spec.paths["/api/v1/bases/{base}/tables"]).toBeUndefined();
-    expect(spec.servers).toEqual([{ url: "/", description: "This Rowflare instance" }]);
+    expect(spec.servers).toEqual([{ url: "/", description: "This Rowflarey instance" }]);
   });
 
   it("discovers application, wildcard and hosting routes but skips middleware", () => {

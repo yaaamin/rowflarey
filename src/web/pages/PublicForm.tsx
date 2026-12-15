@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { get, post, uploadFile } from "../api";
 import { FieldValueEditor, type EditorContext } from "../base/editors";
+import { productName } from "../../shared/product";
 import { Button, Icon, Logo, Spinner } from "../ui";
 import type { FormTextBlock, LinkValue } from "../../shared/types";
 import type { formDefinition } from "../../shared/forms";
@@ -34,7 +35,7 @@ function PublishedResponse({ shareId }: { shareId: string }) {
     const oldIcon = icon?.href;
     const oldType = icon?.type;
     document.title = form.hideBranding ? [form.title, form.companyName].filter(Boolean).join(" - ") || "Form"
-      : form.title ? `${form.title} - Rowflare` : "Rowflare form";
+      : form.title ? `${form.title} | ${productName}` : `${productName} form`;
     if (icon && (form.hideBranding || form.logo)) {
       icon.removeAttribute("type");
       icon.href = form.logo || "data:,";
@@ -331,7 +332,7 @@ export function FormResponse({ form, context, onSubmit }: {
         </>}
       </div>
       {!form.hideBranding && <a className="pf-foot" href="/" target="_blank" rel="noreferrer">
-        <Logo size={14} /> Powered by Rowflare
+        <Logo size={14} /> Powered by {productName}
       </a>}
     </>
   );

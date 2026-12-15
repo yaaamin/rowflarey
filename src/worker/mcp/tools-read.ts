@@ -15,7 +15,7 @@ const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false 
 export function registerReadTools(server: McpServer, c: AppContext) {
   server.registerTool(
     "list_bases",
-    { title: "List bases", description: "List the Rowflare bases you can access, with their workspace and your permission (read, edit, create).", inputSchema: {}, annotations: READ },
+    { title: "List bases", description: "List the bases you can access, with their workspace and your permission (read, edit, create).", inputSchema: {}, annotations: READ },
     guard(async () => {
       const bases = await accessibleBases(c);
       return { bases: bases.map(b => ({ id: b.id, name: b.name, workspace: b.workspace, permission: permissionLevel(b.role) })) };
@@ -62,7 +62,7 @@ export function registerReadTools(server: McpServer, c: AppContext) {
       const viewId = args.view ? viewOf(t, args.view).id : undefined;
       const limit = args.limit ?? 50;
       const offset = args.offset ?? 0;
-      const { rows: page, total } = await recordPage(t, { viewId, extraFilters: toFilterSpec(t, args.filter), sorts: toSorts(t, args.sort), limit, offset }, args.formula);
+      const { rows: page, total } = await recordPage(c, t, { viewId, extraFilters: toFilterSpec(t, args.filter), sorts: toSorts(t, args.sort), limit, offset }, args.formula);
       const only = onlyFields(t, args.fields);
       const { kept: records } = withinBudget(page.map(r => truncateRecord(toRecord(r, t.fields, t.members, t.origin, false, only))));
       const next = offset + records.length;

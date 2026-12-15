@@ -1,4 +1,6 @@
 // MCP endpoint: stateless Streamable HTTP, one server per request, personal access tokens only.
+import { productName } from "../../shared/product";
+import packageInfo from "../../../package.json";
 import { registerAiTools } from "./tools-ai";
 import { Hono } from "hono";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -15,7 +17,7 @@ import { registerDashboardTools } from "./tools-dashboard";
 import { registerAutomationTools } from "./tools-automation";
 
 const INSTRUCTIONS =
-  "Rowflare is an Airtable-style database. Start with list_bases, then describe_base to learn table and field names. " +
+  `${productName} is an Airtable-style database. Start with list_bases, then describe_base to learn table and field names. ` +
   "Use field names (not ids) in records and filters; select options and linked records can be given by name. " +
   "Prefer the structured filter over formula for speed, and use aggregate instead of reading every record to count or total." +
   " Dashboards: get_dashboard shows each widget with its current numbers; create_dashboard and update_dashboard build them by table and field names.";
@@ -23,7 +25,7 @@ const INSTRUCTIONS =
 export const mcpRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 function buildServer(c: AppContext): McpServer {
-  const server = new McpServer({ name: "rowflare", version: "0.1.0" }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() });
+  const server = new McpServer({ name: "rowflare", title: productName, version: packageInfo.version }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() });
   registerReadTools(server, c);
   registerWriteTools(server, c);
   registerSchemaTools(server, c);

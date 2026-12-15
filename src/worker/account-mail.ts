@@ -1,6 +1,7 @@
 // Account emails: the verification link after sign-up, password reset links and sign-in codes.
 // They go through the instance's own mail: Cloudflare Email Service (EMAIL + EMAIL_FROM), or MAIL_PROVIDER resend or smtp.
 import type { Env } from "./env";
+import { productName } from "../shared/product";
 import { randomToken, sha256 } from "./auth";
 import { sendResend, sendSystem } from "./auto/mail";
 import { buildMime } from "./auto/mime";
@@ -42,7 +43,7 @@ export function instanceMailer(env: Env): Mailer | null {
   if (!from) return null;
   if (env.MAIL_PROVIDER === "resend" && env.RESEND_API_KEY) {
     const key = env.RESEND_API_KEY;
-    return async m => void (await sendResend(key, from, "Rowflare", out(m)));
+    return async m => void (await sendResend(key, from, productName, out(m)));
   }
   if (env.MAIL_PROVIDER === "smtp" && env.SMTP_HOST) {
     const security = env.SMTP_SECURITY === "tls" || env.SMTP_SECURITY === "none" ? env.SMTP_SECURITY : "starttls";
@@ -50,7 +51,7 @@ export function instanceMailer(env: Env): Mailer | null {
     const password = env.SMTP_PASSWORD ?? "";
     return async m => {
       const { openSmtp } = await import("./auto/smtp-socket");
-      const data = buildMime({ from, fromName: "Rowflare", to: [m.to], cc: [], subject: m.subject, body: m.body, format: "text", messageId: `<${crypto.randomUUID()}@rowflare>`, date: new Date() });
+      const data = buildMime({ from, fromName: productName, to: [m.to], cc: [], subject: m.subject, body: m.body, format: "text", messageId: `<${crypto.randomUUID()}@rowflare>`, date: new Date() });
       await smtpSend(openSmtp, settings, password, { from, to: [m.to] }, data);
     };
   }
@@ -82,23 +83,23 @@ export async function useToken(env: Env, token: string, kind: TokenKind, now = D
 export function verifyMail(to: string, link: string): AccountMail {
   return {
     to,
-    subject: "Confirm your email for Rowflare",
-    body: `Confirm your email address by opening this link:\n\n${link}\n\nThe link works for 24 hours. If you did not sign up for Rowflare, you can ignore this email.\n`,
+    subject: `Confirm your email for ${productName}`,
+    body: `Confirm your email address by opening this link:\n\n${link}\n\nThe link works for 24 hours. If you did not sign up for ${productName}, you can ignore this email.\n`,
   };
 }
 
 export function resetMail(to: string, link: string): AccountMail {
   return {
     to,
-    subject: "Reset your Rowflare password",
-    body: `Someone asked to reset the password of your Rowflare account. To choose a new password, open this link:\n\n${link}\n\nThe link works for one hour. If you did not ask for this, you can ignore this email; your password stays the same.\n`,
+    subject: `Reset your ${productName} password`,
+    body: `Someone asked to reset the password of your ${productName} account. To choose a new password, open this link:\n\n${link}\n\nThe link works for one hour. If you did not ask for this, you can ignore this email; your password stays the same.\n`,
   };
 }
 
 export function codeMail(to: string, code: string): AccountMail {
   return {
     to,
-    subject: "Your Rowflare sign-in code",
-    body: `Your Rowflare sign-in code is:\n\n${code}\n\nIt works for 10 minutes. If you did not try to sign in to Rowflare, you can ignore this email.\n`,
+    subject: `Your ${productName} sign-in code`,
+    body: `Your ${productName} sign-in code is:\n\n${code}\n\nIt works for 10 minutes. If you did not try to sign in to ${productName}, you can ignore this email.\n`,
   };
 }

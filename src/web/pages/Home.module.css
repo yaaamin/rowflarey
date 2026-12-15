@@ -16,6 +16,9 @@
 .switcher span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .account { margin-left: auto; border-radius: 50%; }
 .options { flex: none; width: var(--control); height: var(--control); justify-content: center; margin-right: 12px; color: var(--ink-2); }
+.sectionTitle { font-size: 14px; margin: 20px 0 8px; }
+.options[aria-pressed] { font-size: 20px; }
+.options[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-bg); }
 .options:hover, .options[data-popup-open], .switcher:hover, .account:hover { background: var(--chip); }
 .positioner { z-index: 100; }
 .popup {

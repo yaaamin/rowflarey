@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { get } from "../api";
 import { CellDisplay, type EditorContext } from "../base/editors";
+import { productName } from "../../shared/product";
 import { Icon, Logo, Spinner } from "../ui";
 import type { Attachment, Member, SharedViewPage } from "../../shared/types";
 import "./pages.css";
@@ -33,13 +34,18 @@ export default function SharedView({ shareId }: { shareId: string }) {
           for (const x of p.users) known.set(x.id, { id: x.id, name: x.name, email: "", role: "viewer" });
           return [...known.values()];
         });
-        document.title = `${p.title} - ${p.table} - Rowflare`;
+        document.title = `${p.title} | ${p.table} | ${productName}`;
       })
       .catch(e => n === latest.current && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => n === latest.current && setBusy(false));
   };
 
   useEffect(() => load(search, 0), [shareId, search]);
+  useEffect(() => () => {
+    latest.current++;
+    clearTimeout(timer.current);
+    document.title = productName;
+  }, [shareId]);
 
   const ctxFor = useMemo(() => {
     const cache = new Map<number, EditorContext>();
@@ -135,7 +141,7 @@ export default function SharedView({ shareId }: { shareId: string }) {
         </button>
       )}
       <a className="pf-foot" href="/" target="_blank" rel="noreferrer">
-        <Logo size={14} /> Powered by Rowflare
+        <Logo size={14} /> Powered by {productName}
       </a>
     </main>
   );

@@ -1,3 +1,5 @@
+import { productName } from "../shared/product";
+
 /** Static shell only: no private metadata or credentials are interpolated into HTML. */
 export const scalarScript = String.raw`
 (() => {
@@ -51,7 +53,7 @@ export const scalarScript = String.raw`
     const request = input instanceof Request ? input : new Request(new URL(input, location.origin));
     const final = new Request(request, init);
     const url = new URL(final.url);
-    if (url.origin !== location.origin) throw new Error('Only requests to this Rowflare instance are allowed.');
+    if (url.origin !== location.origin) throw new Error('Only requests to this ${productName} instance are allowed.');
     const headers = new Headers(final.headers);
     if (token) headers.set('Authorization', 'Bearer ' + token);
     else headers.delete('Authorization');
@@ -60,7 +62,7 @@ export const scalarScript = String.raw`
   };
   const readJson = async response => {
     if (!response.ok) {
-      if (response.status === 401) throw new Error('Sign in to Rowflare or connect a personal access token to see your bases.');
+      if (response.status === 401) throw new Error('Sign in to ${productName} or connect a personal access token to see your bases.');
       if (response.status === 403 || response.status === 404) throw new Error('This base is no longer available to these credentials.');
       throw new Error('Could not load the reference (HTTP ' + response.status + '). Try Refresh.');
     }
@@ -162,7 +164,8 @@ export const scalarHtml = `<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
-  <title>Rowflare API reference</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>${productName} API reference</title>
   <style>
     body { margin: 0; background: #fff; color: #202124; font: 14px Inter, system-ui, sans-serif; }
     .docs-toolbar { padding: 16px; border-bottom: 1px solid #dedede; }
@@ -178,7 +181,7 @@ export const scalarHtml = `<!doctype html>
 </head>
 <body>
   <header class="docs-toolbar">
-    <h1>Rowflare API reference</h1>
+    <h1>${productName} API reference</h1>
     <form id="credentials" autocomplete="off">
       <label for="token">Personal access token</label>
       <input id="token" type="password" autocomplete="off" placeholder="Token (kept in memory only)" spellcheck="false" />

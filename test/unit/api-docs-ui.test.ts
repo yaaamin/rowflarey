@@ -67,7 +67,7 @@ describe("Scalar live reference wrapper", () => {
     expect(req.headers.has("x-rf")).toBe(false);
     expect(h.w.location.href).not.toContain("rf_secret");
     expect(h.w.localStorage.length).toBe(0);
-    await expect(config.customFetch("https://outside.test/steal")).rejects.toThrow("Only requests to this Rowflare instance");
+    await expect(config.customFetch("https://outside.test/steal")).rejects.toThrow("Only requests to this Rowflarey instance");
     h.el("session").click();
     await vi.waitFor(() => expect(h.mounts.at(-1)).not.toBe(config));
     await expect(config.customFetch("https://app.test/api/v1/bases")).rejects.toThrow("reference has changed");

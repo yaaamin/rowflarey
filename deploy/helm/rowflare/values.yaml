@@ -1,11 +1,11 @@
-# Default values for the Rowflare chart.
+# Default values for the Rowflarey candidate chart.
 
 image:
-  repository: docker.io/rowflare/rowflare
+  repository: ghcr.io/yaaamin/rowflarey
   # Defaults to the chart appVersion.
   tag: ""
   # Pin the image by digest. When set, it is used instead of the tag lookup.
-  digest: "sha256:9767136d308a6abe5a59ceb443729168c375cdad48f4c2db4bddaad0f192a1fc"
+  digest: "" # The publication workflow pins this to the tested image index.
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -105,14 +105,14 @@ resources:
 
 startupProbe:
   httpGet:
-    path: /api/config
+    path: /api/live
     port: http
   periodSeconds: 5
   failureThreshold: 60
 
 livenessProbe:
   httpGet:
-    path: /api/config
+    path: /api/live
     port: http
   periodSeconds: 30
   timeoutSeconds: 5

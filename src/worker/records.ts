@@ -3,6 +3,7 @@ import { failure, type LimitInfo } from "./hosting";
 import type { Attachment, Field, LinkValue, Member, PathCellInfo, Row, Schema, Table } from "../shared/types";
 import { COMPUTED_TYPES } from "../shared/types";
 import type { QueryInput } from "./base/store";
+import { observeQuery } from "./telemetry";
 import { baseAccess, HttpError, workspaceMembers, type AppContext, type BaseAccess } from "./access";
 import type { MutationResult } from "./base/store";
 
@@ -120,7 +121,11 @@ export async function loadTable(c: AppContext, baseId: string, tableKey: string,
   return { a, schema, table, fields, members, origin: new URL(c.req.url).origin };
 }
 
-export async function recordPage(t: TableCtx, q: QueryInput, formula?: string) {
+export async function recordPage(c: AppContext, t: TableCtx, q: QueryInput, formula?: string) {
+  return observeQuery(c, formula ? "formula" : "records", () => fetchPage(t, q, formula));
+}
+
+async function fetchPage(t: TableCtx, q: QueryInput, formula?: string) {
   if (formula) {
     const names = Array.from(t.members, ([id, m]): [string, string] => [id, m.name]);
     return unwrap(await t.a.stub.formulaPage(t.table.id, q, formula, names));

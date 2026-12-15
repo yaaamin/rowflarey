@@ -145,5 +145,5 @@ administration.post("/users/:user/suspension", async c => {
 // The socket lease check independently denies stale connections.
 async function refresh(env: Env, ws: string, user: string) {
   try { await syncMembers(env, ws, user); }
-  catch (error) { console.error("Membership refresh failed", ws, error); }
+  catch { console.error("Membership refresh failed"); }
 }

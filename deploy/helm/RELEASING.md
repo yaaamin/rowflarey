@@ -1,32 +1,13 @@
-# Publishing the Helm chart
+# Publishing a candidate chart
 
-The chart lives in `deploy/helm/rowflare`. `.github/workflows/helm-release.yml` packages it with
-[chart-releaser](https://github.com/helm/chart-releaser-action) whenever the `version` in `Chart.yaml` changes on
-`main`, attaches the package to a GitHub release named `rowflare-<version>`, and updates `index.yaml` on the
-`gh-pages` branch, which GitHub Pages serves as the Helm repository `https://rowflare-oss.github.io/rowflare`.
+The repository uses the GitHub Container Registry for the image and OCI chart. Do not reuse the upstream Pages repository, Docker Hub credentials, Artifact Hub identity or image digest. The chart source remains in `deploy/helm/rowflare`. Helm resource names and selectors retain the historical `rowflare` default. Keep the original release name, namespace, values, PVC and Secret for upgrades.
 
-## One-time setup
+## Candidate procedure
 
-1. Create the `gh-pages` branch with nothing on it:
+1. Configure a protected GitHub environment named `release-candidate`. Require review and restrict deployments to protected candidate tags. Grant package write access to the workflow. Confirm that the repository and its corresponding source are available to intended users. See [qualification](../../docs/release-qualification.md).
+2. Choose a new version such as `0.2.0-rc.1`. Keep `package.json`, `docs/openapi.json`, `Chart.yaml` version and appVersion aligned. Keep the source `image.digest` empty. The packaged chart receives the tested image index digest.
+3. Require CI and the image and chart rehearsals on the exact commit. Only after review, create the matching `v0.2.0-rc.1` tag. Tag creation alone does not publish anything. Dispatch the workflow on that tag, for example `gh workflow run docker.yml --ref v0.2.0-rc.1 -f publish=true`.
+4. Review both architecture runs and the disposable cluster test before approving the environment. The publication job uploads the tested image archives, creates the multi-platform index and pushes the chart to `oci://ghcr.io/yaaamin/rowflarey/charts/rowflarey`. It never updates a stable or `latest` alias. If publication fails after pushing an artifact, treat the version as incomplete and start a new version.
+5. Record the commit, image digest, chart digest and workflow link. Check GHCR package visibility separately. Inspect the published chart with `helm show values oci://ghcr.io/yaaamin/rowflarey/charts/rowflarey --version 0.2.0-rc.1`. Compare `image.digest` with the index digest. Run the cross-version rehearsal on a copy before recommending any upgrade.
 
-   ```sh
-   git switch --orphan gh-pages
-   git commit --allow-empty -m "Helm repository"
-   git push origin gh-pages
-   git switch main
-   ```
-
-2. Settings, Pages: deploy from the `gh-pages` branch, folder `/ (root)`.
-3. Settings, Actions, General, Workflow permissions: "Read and write permissions".
-4. Push to `main`. The workflow creates the release `rowflare-0.1.0` and `index.yaml`.
-5. Check: `helm repo add rowflare https://rowflare-oss.github.io/rowflare && helm search repo rowflare`.
-6. On [artifacthub.io](https://artifacthub.io), sign in, Control Panel, Repositories, Add: kind "Helm charts",
-   name `rowflare`, URL `https://rowflare-oss.github.io/rowflare`. Copy the repository ID into
-   `deploy/helm/artifacthub-repo.yml` (`repositoryID:`) and push, to get the "Verified publisher" badge.
-   Artifact Hub scans the repository every 30 minutes or so.
-
-## Each release
-
-Bump `version` in `Chart.yaml` (and `appVersion`, `image.digest` in `values.yaml` and the `artifacthub.io/images`
-and `artifacthub.io/changes` annotations when the app changes). A chart version that already has a release is
-skipped, so unchanged versions are never republished.
+Pass `-f previous_digest=sha256:<digest>` with the full 64-digit digest of a compatible public Rowflarey image for the [cross-version rehearsal](../../docs/release-qualification.md#helm-upgrade-rehearsal). Without it the disposable upgrade changes a setting with the same candidate image. Neither replaces a trial with the prior chart and a representative data copy. Restore a pre-upgrade snapshot if the prior reader cannot read the migrated database.

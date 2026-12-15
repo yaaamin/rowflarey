@@ -3,6 +3,7 @@ import { ApiError, get, getConfig, post, type AppConfig, type Me } from "../api"
 import { Link, Navigate, useSearch } from "@tanstack/react-router";
 import { router } from "../router";
 import { authSearch } from "../route-search";
+import { productName } from "../../shared/product";
 import { Button, Icon, Logo, Spinner } from "../ui";
 import { toastError } from "../toast";
 import type { Role } from "../../shared/types";
@@ -114,7 +115,7 @@ function CodeSignIn({ config }: { config: AppConfig }) {
   const error = signInErrorText(errorCode);
   return (
     <Shell
-      title="Sign in to Rowflare"
+      title={`Sign in to ${productName}`}
       subtitle={config.signupOpen ? "New here? Signing in creates your account." : undefined}
     >
       {error && <div className="page-err auth-error" role="alert">{error}</div>}
@@ -129,12 +130,15 @@ function Shell({ title, subtitle, children, foot }: { title: ReactNode; subtitle
     <main className="center-page auth-page">
       <div className="card auth-card">
         <div className="auth-head">
-          <Link to="/" className="brand"><Logo size={24} /> Rowflare</Link>
+          <Link to="/" className="brand"><Logo size={24} /> {productName}</Link>
           <h1>{title}</h1>
           {subtitle && <p>{subtitle}</p>}
         </div>
         {children}
         {foot && <div className="auth-foot">{foot}</div>}
+        <div className="auth-foot">
+          <a className="text-link" href={import.meta.env.VITE_SOURCE_URL || "https://github.com/yaaamin/rowflarey"}>Source code, AGPL-3.0-only</a>
+        </div>
       </div>
     </main>
   );
@@ -240,7 +244,7 @@ export function Setup() {
       {!config.setupConfigured ? (
         <div className="stack">
           <div className="page-note">
-            In Cloudflare, open your Rowflare Worker’s <strong>Settings → Variables and Secrets</strong> and add a secret named <code>INSTANCE_SETUP_CODE</code>. Use a random code of at least 32 characters. For Docker or Helm, set the equivalent deployment secret. Then refresh this page.
+            In Cloudflare, open your Worker's <strong>Settings → Variables and Secrets</strong> and add a secret named <code>INSTANCE_SETUP_CODE</code>. Use a random code of at least 32 characters. For Docker or Helm, set the equivalent deployment secret. Then refresh this page.
           </div>
           <Button onClick={() => window.location.reload()}>Refresh setup</Button>
         </div>
@@ -252,7 +256,7 @@ export function Setup() {
           <Field label="First workspace name" name="workspaceName" required maxLength={120} />
           <Field label="One-time setup code" name="code" type="password" autoComplete="off" required maxLength={512} />
           {error && <div className="page-err" role="alert">{error}</div>}
-          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy && <Spinner size={14} />} Set up Rowflare</button>
+          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy && <Spinner size={14} />} Set up {productName}</button>
           <p className="small muted">New accounts can join by invite only. Change this later in Settings → Instance.</p>
         </form>
       )}
@@ -289,7 +293,7 @@ export function Signup() {
     return (
       <Shell title="Invite only" foot={<span>Already have an account? <Link to="/login" className="text-link">Log in</Link></span>}>
         <div className="page-note">
-          This Rowflare instance is invite-only. Ask a workspace owner for an invite link.
+          This {productName} instance is invite-only. Ask a workspace owner for an invite link.
         </div>
       </Shell>
     );
@@ -326,7 +330,7 @@ export function Invite({ inviteId }: { inviteId: string }) {
   }, [inviteId]);
   if (error) {
     return (
-      <Shell title="Invite unavailable" foot={<Link to="/" className="text-link">Go to Rowflare</Link>}>
+      <Shell title="Invite unavailable" foot={<Link to="/" className="text-link">Go to {productName}</Link>}>
         <div className="page-err" role="alert">{error}</div>
       </Shell>
     );
@@ -335,7 +339,7 @@ export function Invite({ inviteId }: { inviteId: string }) {
   const done = () => router.navigate({ to: "/", search: { ws: invite.workspaceId }, replace: true });
   const next = `/?ws=${encodeURIComponent(invite.workspaceId)}`;
   const title = <>Join {invite.workspace} as {article(invite.role)}</>;
-  const subtitle = "You have been invited to collaborate in this workspace on Rowflare.";
+  const subtitle = `You have been invited to collaborate in this workspace on ${productName}.`;
   if (me.user) {
     const accept = async () => {
       setBusy(true);
@@ -470,7 +474,7 @@ export function Verify() {
   }, [token]);
   if (state === "busy") return <div className="center-page"><Spinner size={24} /></div>;
   return (
-    <Shell title={state === "done" ? "Email confirmed" : "Could not confirm"} foot={<Link to="/" className="text-link">Go to Rowflare</Link>}>
+    <Shell title={state === "done" ? "Email confirmed" : "Could not confirm"} foot={<Link to="/" className="text-link">Go to {productName}</Link>}>
       {state === "done" ? <div className="page-note" role="status">Thanks, your email address is confirmed.</div> : <div className="page-err" role="alert">{state} Sign in and use "Send again" for a new link.</div>}
     </Shell>
   );

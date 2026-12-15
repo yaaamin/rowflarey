@@ -14,6 +14,29 @@ These are provisional goals, not benchmark results. Keep the current 125,000 rec
 
 Measure durations at the 95th percentile. Measure network operations at the client, local feedback through the first painted update, and remote delivery through the receiving client's paint. Report server time separately. Report peak memory and dropped frames separately from latency.
 
+## Automated Worker measurements
+
+Use an isolated, disposable deployment with no customer data. Set a unique random `BENCH_TOKEN` (at least 16 characters) in the Worker secrets or Docker environment and the operator shell. This enables the entire benchmark API. Never enable it on production. Remove it after the trial. Large fixtures and concurrent waves can consume significant storage, request and CPU budgets; start with smoke and set spending limits first.
+
+Set `BENCH_URL` to an HTTPS origin or `http://127.0.0.1:8787` and `BENCH_PROFILE` to `selfhost` or `cloudflare`. Use a new output directory for every command:
+
+```bash
+bun run benchmark results-smoke smoke
+
+# Example only: replace these labels with the deployed runtime and resources.
+export BENCH_RUNTIME='workerd <version>' BENCH_RESOURCES='host <CPU/RAM>'
+export BENCH_REVISION="$(git rev-parse HEAD)" # only if this is the deployed commit
+export BENCH_SIZES=50000 BENCH_TRIALS=20 BENCH_CLIENTS=1
+bun run benchmark results-grid matrix
+bun run benchmark results-index projection
+```
+
+The revision must be a full lowercase commit SHA. Runtime and resource labels appear verbatim in reports; do not put secrets in them. Smoke uses 1,000 tasks, 1,000 projects and two trials. Matrix runs a single table and then a linked fixture with 2,000 **additional** projects at each size. Each task links to one project. The suite checks formula values, lookups, grid order, filters, grouping and revisions. Projection compares two linked fixtures serially, without computed fields, before and after identical score edits. It uses the bounded `/api/_bench/suite` endpoint instead of the manual calls below.
+
+For larger trials, choose comma-separated `BENCH_SIZES` from `1000,50000,125000,1000000`, `BENCH_CLIENTS` from `1,100` (matrix only), and 1–100 `BENCH_TRIALS`. The million-task case is experimental. Each series has one excluded warmup followed by request waves without retries. These are HTTP requests against a synthetic object, **not** authenticated editors. No-op timings are separate. Grid filter and sort results do not establish indexed performance.
+
+Keep `samples.json` and `report.md` together. Review fixture counts, cleanup, failures, client and Worker p95, response sizes, storage and projection counters. Client latency includes reading the body; Worker time surrounds the object call. Neither measures CPU, browser paint, memory, WebSocket delivery or authorization. Collect those separately. A failure stops subsequent runs and attempts cleanup. After interruption or failed cleanup, use the recorded run ID to identify the synthetic objects (`-json`, also `-typed` for projection) and retire the disposable environment.
+
 ## Typed projection experiment
 
 Keep one Durable Object per base and the current JSON storage plan. Do not enable a production projection or raise the 125,000 record scope. The [historical measurements](architecture.md) report that expression indexes tripled rows written and recomputation time. They did not measure a separate typed projection. Single-object performance at the targets above remains unverified.

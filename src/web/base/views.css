@@ -23,6 +23,7 @@
 .kb-cover { height: 140px; background: var(--panel-2); border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; overflow: hidden; }
 .kb-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .kb-card-body { padding: 9px 10px 10px; display: flex; flex-direction: column; gap: 7px; }
+.kb[data-titles="full"] .kb-card-title { display: block; -webkit-line-clamp: unset; }
 .kb-card-title-row { display: flex; align-items: flex-start; gap: 4px; }
 .kb-card-title { flex: 1; min-width: 0; font-weight: 620; line-height: 1.35; padding-top: 3px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .kb-card-menu { width: 26px; height: 26px; margin: -1px -4px 0 0; opacity: 0; }

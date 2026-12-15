@@ -34,6 +34,8 @@ import { benchRoutes } from "./bench";
 import { automationRoutes } from "./routes-automations";
 import { aiRoutes } from "./routes-ai";
 import { ensureSchema } from "./schema";
+import { maintenance } from "./recovery/maintenance";
+import { observeQuery, requestTelemetry } from "./telemetry";
 import { devHostingRoutes, useDevHosting } from "./dev-hosting";
 import { codeMail, instanceMailer, issueToken, resetMail, underMailLimit, useToken, verifyMail } from "./account-mail";
 import { checkCode, emailAuthMode, issueCode } from "./email-code";
@@ -44,6 +46,7 @@ export { BaseDO } from "./base-do";
 
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
+app.use("*", requestTelemetry);
 
 // Public documentation does not need a database or an authenticated session.
 // Build on request so routes registered by hosting extensions are included too.
@@ -57,7 +60,6 @@ const isSecure = (c: AppContext) => new URL(c.req.url).protocol === "https:" || 
 app.onError((err, c) => {
   if (err instanceof LimitError) return c.json({ error: err.message, limit: err.limit }, 402);
   if (err instanceof HttpError) return c.json({ error: err.message }, err.status as 400);
-  console.error(c.res.headers.get("x-request-id"), err);
   return c.json({ error: "Internal error" }, 500);
 });
 
@@ -66,7 +68,6 @@ const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/signup", "/api/auth
 // Auth for every API call; cookie-authenticated writes must carry a custom header (CSRF guard).
 app.use("/api/*", async (c, next) => {
   if (c.req.method === "GET" && (c.req.path === "/api/auth/me" || /^\/api\/workspaces(?:\/|$)/.test(c.req.path))) {
-    c.header("X-Request-Id", crypto.randomUUID());
     c.header("Cache-Control", "private, no-store");
   }
   useDevHosting(c.env);
@@ -154,7 +155,7 @@ app.post("/api/setup", async c => {
   if (password.length < 8 || password.length > 1024) throw new HttpError(400, "Password must be 8 to 1024 characters");
   const { userId, workspaceId } = await claimInstance(c.env, { name, email, workspaceName, password, code });
   c.executionCtx.waitUntil(Promise.resolve().then(() => hosting().onWorkspaceCreated?.(c.env, workspaceId, userId))
-    .catch(e => console.error("setup workspace notification failed", e)));
+    .catch(() => console.error("setup workspace notification failed")));
   if (!strongProvider(c.env)) c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
   return c.json({ workspaceId }, 201);
 });
@@ -198,7 +199,7 @@ app.post("/api/auth/code", async c => {
   if (!validEmail(email)) throw new HttpError(400, "Enter a valid email");
   // The answer is the same for every address, known or not, and when the hourly limit is reached.
   const code = await issueCode(c.env, email, c.req.header("cf-connecting-ip") ?? null);
-  if (code) c.executionCtx.waitUntil(instanceMailer(c.env)!(codeMail(email, code)).catch(e => console.error("code email failed", e)));
+  if (code) c.executionCtx.waitUntil(instanceMailer(c.env)!(codeMail(email, code)).catch(() => console.error("code email failed")));
   return c.json({ ok: true });
 });
 
@@ -223,7 +224,7 @@ app.post("/api/auth/signup", async c => {
   if (password.length < 8 || password.length > 1024) throw new HttpError(400, "Password must be 8 to 1024 characters");
   const userId = await createAccount(c.env, { email, name: String(b.name ?? ""), password, verified: false, invite: b.invite ? String(b.invite) : undefined });
   c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
-  c.executionCtx.waitUntil(sendVerify(c, userId, email).catch(e => console.error("verification email failed", e)));
+  c.executionCtx.waitUntil(sendVerify(c, userId, email).catch(() => console.error("verification email failed")));
   return c.json({ ok: true });
 });
 
@@ -253,7 +254,7 @@ app.post("/api/auth/forgot", async c => {
   // The answer is the same whether or not the address has an account.
   if (row && (await underMailLimit(c.env, row.id))) {
     const token = await issueToken(c.env, row.id, "reset");
-    c.executionCtx.waitUntil(mailer(resetMail(email, `${appOrigin(c)}/reset?token=${token}`)).catch(e => console.error("reset email failed", e)));
+    c.executionCtx.waitUntil(mailer(resetMail(email, `${appOrigin(c)}/reset?token=${token}`)).catch(() => console.error("reset email failed")));
   }
   return c.json({ ok: true });
 });
@@ -481,7 +482,7 @@ app.post("/api/bases/:base/query", async c => {
   const a = await baseAccess(c, c.req.param("base"), "read");
   const b = await body<{ tableId: string } & import("./base/store").QueryInput>(c);
   const authority = JSON.stringify([a.user.id, a.role, a.restricted, c.get("tokenId"), c.get("policy")]);
-  return c.json(unwrap(await a.stub.query(b.tableId, b, authority)));
+  return c.json(await observeQuery(c, "window", async () => unwrap(await a.stub.query(b.tableId, b, authority))));
 });
 
 app.post("/api/bases/:base/aggregate", async c => {
@@ -547,8 +548,7 @@ app.post("/api/bases/:base/rows", async c => {
   const b = await body<RowOp & { clientId?: string }>(c);
   const result = await a.stub.rowOp(a.actor, b, b.clientId);
   if (!result.ok && result.conflict) {
-    const requestId = crypto.randomUUID();
-    c.header("X-Request-Id", requestId);
+    const requestId = c.get("requestId");
     return c.json({ error: { code: "record_conflict", message: result.error, details: result.conflict, requestId } }, 409);
   }
   return c.json(unwrap(result));
@@ -835,8 +835,14 @@ async function cleanup(env: Env) {
 }
 
 export default {
-  fetch: app.fetch,
+  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    if (request.method === "GET" && new URL(request.url).pathname === "/api/live") return new Response(null, { status: 204 });
+    if (env.RECOVERY_MODE) return maintenance(request, env);
+    return app.fetch(request, env, ctx);
+  },
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (env.RECOVERY_MODE) return;
+    await ensureSchema(env);
     ctx.waitUntil(cleanup(env));
     const extra = hosting().scheduled;
     if (extra) ctx.waitUntil(extra(env, Date.now()));

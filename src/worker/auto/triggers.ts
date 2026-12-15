@@ -42,8 +42,8 @@ export function detectTriggers(store: BaseStore, repo: AutomationRepo, w: WriteI
       let ids: number[];
       try {
         ids = firing(store, a, rows);
-      } catch (e) {
-        console.error("automation trigger check failed", a.id, e);
+      } catch {
+        console.error("automation trigger check failed");
         continue;
       }
       for (const id of ids) {
@@ -71,7 +71,7 @@ export function flushTriggers(store: BaseStore, repo: AutomationRepo, quota: Run
         try {
           matched = firing(store, a, [{ ...row, changed: new Set<string>(row.changed) }]).length > 0;
         } catch {
-          console.error("Deferred condition unavailable", a.id);
+          console.error("Deferred condition unavailable");
         }
         if (matched) repo.enqueue(a, { type: a.config.trigger.type, tableId: row.tableId, recordId: row.id, at, by }, [...chain, a.id], Date.now(), quota);
       }

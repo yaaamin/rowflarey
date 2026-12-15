@@ -11,6 +11,10 @@ export interface Env {
   S3_SECRET_ACCESS_KEY?: string;
   ASSETS: Fetcher;
   MODE?: string;
+  OPERATION_LOGS?: string;
+  RECOVERY_MODE?: string;
+  RECOVERY_TOKEN?: string;
+  RECOVERY_PROMOTE?: string;
   /** Read only when upgrading a database without instance settings. */
   ALLOW_SIGNUP?: string;
   /** Deployment-managed, high-entropy code for the first claim. */

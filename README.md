@@ -1,10 +1,8 @@
-# Rowflare
+# Rowflarey
 
-An open-source, Airtable-style database that runs on your own Cloudflare account. One base is one SQLite-backed Durable Object. Pay Cloudflare $5/month for the whole team instead of $20 or more per seat.
+Rowflarey is an independent fork of [Rowflare](https://github.com/rowflare-oss/rowflare). Each base uses a SQLite-backed Durable Object. The application runs on Cloudflare or on a self-hosted Docker server.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/rowflare-oss/rowflare)
-
-[Rowflare Cloud](https://app.rowflare.com) · [Website](https://rowflare.com) · [Docs](docs/) · [REST API](docs/api.md) · [MCP](docs/mcp.md)
+**Release qualification is pending.** Build this checkout for evaluation. See [candidate status](docs/release-qualification.md), [self-hosting](docs/self-hosting.md), [REST API](docs/api.md) and [MCP](docs/mcp.md).
 
 ## Features
 
@@ -30,9 +28,9 @@ Not in scope: interfaces and app builders, an AI chat assistant inside the app, 
 
 ## Self-hosting
 
-It deploys on the Cloudflare **Workers Free plan for $0**, which is enough to try it and for small bases. For a team we recommend the **Workers Paid plan ($5/month)**: the free plan allows 10 ms of CPU per request and 5 million SQLite rows read per day, which a 50,000-row base exhausts with about 100 filters a day.
+Check current Cloudflare quotas before selecting a plan. The [performance targets](docs/performance-targets.md) are not measured limits for this fork.
 
-**One click:** use the Deploy button above. Cloudflare forks this repository into your GitHub or GitLab account and creates the Worker, the Durable Object namespace, a D1 database, an R2 bucket and an hourly cron. In the Worker’s **Settings → Variables and Secrets**, add a private random `INSTANCE_SETUP_CODE` secret (`openssl rand -hex 32`). Open the deployed URL and use that code to set up your admin account and first workspace. Registration starts invite-only; manage it in **Settings → Instance → Access**.
+For a staging trial, use [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/yaaamin/rowflarey). Cloudflare forks this repository into your GitHub or GitLab account and creates the Worker, the Durable Object namespace, a D1 database, an R2 bucket and an hourly cron. In the Worker’s **Settings → Variables and Secrets**, add a private random `INSTANCE_SETUP_CODE` secret (`openssl rand -hex 32`). Open the deployed URL and use that code to set up your admin account and first workspace. Registration starts invite-only; manage it in **Settings → Instance → Access**.
 
 **From the command line:** Open this checkout in a terminal with Bun 1.4.3 and Node.js 22 installed.
 
@@ -46,7 +44,8 @@ bun run deploy
 
 ```sh
 export INSTANCE_SETUP_CODE="$(openssl rand -hex 32)"
-docker run -d --name rowflare -p 8787:8787 -v rowflare-data:/data -e INSTANCE_SETUP_CODE ghcr.io/rowflare-oss/rowflare:latest
+docker build -t rowflarey:local .
+docker run -d --name rowflare -p 127.0.0.1:8787:8787 -v rowflare-data:/data -e INSTANCE_SETUP_CODE rowflarey:local
 ```
 
 Or use the [`docker-compose.yml`](docker-compose.yml) in this repository: `docker compose up -d` with the same exported code. Open `/setup` and enter the code to claim your instance.
@@ -76,7 +75,7 @@ bun run typecheck
 bun run build
 ```
 
-Copy `.dev.vars.example` to `.dev.vars` for a local-only setup code and to enable the load-test endpoints. Open `/setup` to create your local admin. The marketing site and docs site live in a separate repository, `rowflare-web`.
+Copy `.dev.vars.example` to `.dev.vars` for a local-only setup code and to enable the load-test endpoints. Open `/setup` to create your local admin.
 
 Layout:
 
@@ -89,11 +88,11 @@ test/            unit tests and Worker integration tests
 docker/          Docker entry point: runs the built Worker in workerd via Miniflare
 ```
 
-## License and promise
+## License and attribution
 
 Rowflare is licensed under the [GNU Affero General Public License v3.0](LICENSE). You can run it for any purpose, including commercially, on your own infrastructure. If you offer a modified version to others as a network service, you must publish your changes under the same license.
 
-**Our promise: features that are open source today will never be moved into a paid tier.** There is no per-seat pricing and no SSO tax. Rowflare Cloud (hosted, flat price per workspace, unlimited members) and commercial licenses for closed-source embedding or white-labeling fund the project.
+See [NOTICE](NOTICE) for upstream attribution. This fork does not operate Rowflare Cloud or offer commercial licenses. The application retains legacy identifiers for compatibility.
 
 Contributions are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.md). A [Contributor License Agreement](CLA.md) is required so that contributed code can also be offered under the commercial license.
 

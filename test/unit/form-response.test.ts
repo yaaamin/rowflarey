@@ -30,7 +30,7 @@ async function click(name: string) {
 it("shows all questions and the original footer by default", async () => {
   await act(async () => root.render(createElement(FormResponse, { form, context: () => ({}) })));
   expect(container.querySelectorAll('[role="group"]')).toHaveLength(2);
-  expect(container.textContent).toContain("Powered by Rowflare");
+  expect(container.textContent).toContain("Powered by Rowflarey");
 });
 
 it("slides on Enter only after the current text answer passes validation", async () => {

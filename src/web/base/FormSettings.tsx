@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { formAppearance, MAX_LOGO_LENGTH } from "../../shared/forms";
 import type { FormAppearance, ViewConfig } from "../../shared/types";
+import { productName } from "../../shared/product";
 import { Button, Modal } from "../ui";
 
 type FormConfig = NonNullable<ViewConfig["form"]>;
@@ -91,7 +92,7 @@ export function FormSettings({ form, onClose, onSave }: {
             <label className="row">Accent color<input type="color" value={draft.accent ?? "#c4421a"} onChange={e => patch({ accent: e.target.value })} /></label>
             {draft.accent && <Button small variant="ghost" onClick={() => patch({ accent: undefined })}>Reset</Button>}
           </div>
-          <label className="row">Show Rowflare branding<input className="fv-switch" type="checkbox" checked={!draft.hideBranding} onChange={e => patch({ hideBranding: !e.target.checked })} /></label>
+          <label className="row">Show {productName} branding<input className="fv-switch" type="checkbox" checked={!draft.hideBranding} onChange={e => patch({ hideBranding: !e.target.checked })} /></label>
         </fieldset>
         <fieldset>
           <legend>Submission</legend>

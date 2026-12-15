@@ -4,26 +4,21 @@ description: Deploy Rowflare to your own Cloudflare account with one click or fr
 order: 10
 ---
 
+This independent Rowflarey candidate retains the Rowflare application identifiers. Use a separate account or distinct resource names for staging. Do not connect a trial deployment to an existing instance. See [release qualification](release-qualification.md).
+
 Rowflare runs entirely inside your own Cloudflare account. Each base is one SQLite-backed Durable Object; a Worker serves the app and the REST API; D1 stores accounts and workspaces; R2 stores attachments.
 
 If you would rather run it on your own server, use the [Docker image](#docker) instead. It needs no Cloudflare account.
 
-## Cloudflare plan: Free to start, Workers Paid ($5/month) for a team
+## Cloudflare plan selection
 
-Rowflare deploys on the Cloudflare Workers Free plan for $0, which is enough to try it and for small bases. For a team we recommend the Workers Paid plan, which costs $5/month per Cloudflare account and covers the whole team, with unlimited users.
-
-Limits of the Free plan:
-
-- It allows 10 ms of CPU per request. A filter or sort on a 50,000-row base takes 74-80 ms inside the Durable Object.
-- It allows 5 million SQLite rows read and 100,000 rows written per day. One filter on a 50,000-row base reads 50,000 rows, so roughly 100 filters a day use up the quota. Above a daily limit, requests fail until 00:00 UTC; nothing is billed.
-
-The Paid plan includes 25 billion rows read per month.
+Check current Worker CPU, Durable Object storage and SQLite read and write quotas for the account. Measure the intended workload in staging before selecting a plan. The [historical measurements](architecture.md) do not establish a supported user count or record limit for this candidate.
 
 ## One-click deploy
 
-1. Open the deploy link: <https://deploy.workers.cloudflare.com/?url=https://github.com/rowflare-oss/rowflare>
+1. Open the deploy link: <https://deploy.workers.cloudflare.com/?url=https://github.com/yaaamin/rowflarey>
 2. Sign in to Cloudflare. Cloudflare copies the repository into your GitHub or GitLab account and builds it.
-3. Confirm the proposed resource names (the defaults are fine).
+3. Confirm that the Worker, D1 database and R2 bucket names are unused.
 4. Open the URL shown when the deploy finishes, for example `https://rowflare.your-subdomain.workers.dev`.
 5. In your Worker’s **Settings → Variables and Secrets**, add a secret named `INSTANCE_SETUP_CODE`. Generate a private random value, for example with `openssl rand -hex 32`. From a configured checkout you can alternatively use `bunx wrangler secret put INSTANCE_SETUP_CODE`.
 6. Reopen the deployed URL and enter the code in **Set up your instance**, along with your name, email, password and first workspace name. No email provider is required. Rowflare signs you in and opens that workspace. Remove the Worker secret after setup; the database already prevents a second claim.
@@ -121,15 +116,15 @@ The Docker image runs the same Worker code as the Cloudflare deploy, in workerd 
 
 ```sh
 export INSTANCE_SETUP_CODE="$(openssl rand -hex 32)"
+docker build -t rowflarey:local .
 docker run -d --name rowflare \
-  -p 8787:8787 \
+  -p 127.0.0.1:8787:8787 \
   -v rowflare-data:/data \
   -e INSTANCE_SETUP_CODE \
-  -e APP_URL=https://rowflare.example.com \
-  ghcr.io/rowflare-oss/rowflare:latest
+  rowflarey:local
 ```
 
-The same image is on Docker Hub as `rowflare/rowflare`.
+The example builds the checked-out source. No upstream image is required.
 
 Or with Docker Compose, using the `docker-compose.yml` in the repository and the same exported secret:
 
@@ -139,7 +134,7 @@ docker compose up -d
 
 Open `/setup` on the instance and enter the code from your deployment environment (`printenv INSTANCE_SETUP_CODE` in a private terminal if you used the example above). Remove the code from the environment and recreate the container after claiming, keeping `/data`. Use the loopback URL for local setup or put a reverse proxy with HTTPS in front of it (Caddy, nginx, Traefik) before sending the code or a password over a network. Forward WebSocket upgrades on `/api/bases/*/ws` for real-time collaboration.
 
-Images are published for `linux/amd64` and `linux/arm64`. Tags: `latest` (main branch), `1.2.3` and `1.2` for releases, and `sha-<commit>`.
+The candidate workflow targets `linux/amd64` and `linux/arm64`. It does not publish `latest`. Use a verified digest only after independent publication.
 
 The settings below are passed as environment variables (`-e MODE=selfhost`). The container also reads:
 
@@ -155,6 +150,19 @@ Automations and AI fields run in the container the same way as on Cloudflare. Sy
 
 The hourly maintenance job runs inside the container. Differences from Cloudflare: everything runs on one machine, so capacity is limited by that machine's CPU and disk, and there are no D1 Time Travel restores (see backups below).
 
+## Operation logs
+
+Set `OPERATION_LOGS=true` in the Worker or Docker environment to emit JSON events to the runtime console. Helm accepts this setting through `extraEnv`. Leave it unset for normal operation unless you have planned log volume and retention. Server errors still emit an HTTP event when operation logs are off.
+
+| Event | Interpretation |
+| --- | --- |
+| `http` | The Worker records the registered route pattern, method, status, duration in milliseconds and a generated request ID. Group by status to count failures. The ID matches `X-Request-Id` on ordinary API responses. |
+| `query` | Grid windows and REST or MCP record pages report elapsed RPC time, query kind, failure status and returned row count on success. Join to `http` by request ID. This is not a CPU or browser paint measurement. |
+| `alarm` | Each completed or failed processing attempt reports the socket count and a queue snapshot for that base. Counts stop at 1001, which means at least 1001 entries. Paused jobs are a subset of computation jobs. `failed` describes the alarm handler, not individual job results. |
+| `socket` | Open, close and error events report the number of open connections on that object. These are snapshots, not a cluster-wide active user count. |
+
+The application events exclude raw URLs, client request IDs, headers, query expressions, record contents and exception messages. Runtime access logs, reverse proxies and external log services have independent settings. Review them before collecting traces. Maintenance requests and `/api/live` bypass the application middleware. Use the recovery CLI report for maintenance evidence.
+
 ## Updating
 
 Pull the latest code and deploy again:
@@ -167,11 +175,10 @@ bun run deploy
 
 If you deployed with the button, sync your fork with the upstream repository and Workers Builds deploys the new commit.
 
-With Docker, pull the new image and recreate the container; the data volume is kept:
+With Docker, take a snapshot before changing versions. Rebuild the local image and recreate the container with the same volume:
 
 ```sh
-docker compose pull
-docker compose up -d
+docker compose up -d --build
 ```
 
 ### OpenID Connect with MFA
@@ -227,6 +234,8 @@ Back up your data and keep your existing environment settings for the first requ
 If you lost the first admin’s password, use account mail’s password reset if it was configured, or use adoption to designate another accessible existing account. If there is no accessible account or mail recovery, restore a known-good backup or seek help from the deployment operator. Do not delete users or the settings row to reopen setup. Protect backups and remove any bootstrap or adoption secrets before restoring from a backup, since an older database may not record their use.
 
 ## Backups
+
+For the experimental cross-profile workflow, see [portable recovery and owner replacement](recovery.md). It requires an offline maintenance deployment and a separate promotion step. The Linux launcher now requires `flock` and refuses concurrent ownership of the same locked data directory. Keep independent infrastructure backups.
 
 - D1 Time Travel restores the accounts database to any point in the last 30 days on the Paid plan (`bunx wrangler d1 time-travel`).
 - Export each base as CSV (per table) or JSON (whole base) and keep the files outside Cloudflare.

@@ -81,13 +81,7 @@ export function FieldIcon({ type, size = 14 }: { type: FieldType; size?: number 
 }
 
 export function Logo({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M1.5 9h21M1.5 15h21M9 1.5v21" stroke="currentColor" strokeWidth="1.2" opacity="0.45" />
-      <rect x="9" y="9" width="13.5" height="6" fill="var(--accent)" />
-    </svg>
-  );
+  return <img src="/favicon.svg" width={size} height={size} alt="" aria-hidden="true" />;
 }
 
 export function Button(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" | "default"; icon?: string; small?: boolean }) {

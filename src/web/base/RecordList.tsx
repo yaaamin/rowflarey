@@ -35,7 +35,8 @@ export function RecordList({ client, view, onOpen }: { client: BaseClient; view:
     <button className="btn" onClick={() => { setError(""); void client.queryView(view.id); }}>Retry</button>
   </div>;
   if (!grid || state?.loading) return <p className="empty" role="status">Loading records...</p>;
-  if (!total) return <p className="empty" role="status">No matching records.</p>;
+  // The toolbar owns the empty message and recovery actions for both grid layouts.
+  if (!total) return null;
   const fields = cardFields(client, view);
   return <>
     <nav className={styles.pages} aria-label="Record pages">

@@ -354,6 +354,10 @@ export default function GlideGrid({ client, view, search, handlers, layout, coll
 
   const setSummary = (fieldId: string, fn: SummaryFn | null) => {
     const next = { ...(view.config.summaries ?? {}) };
+    if (fn && !next[fieldId] && Object.keys(next).length >= 10) {
+      toast("Choose up to 10 summary fields. Remove a summary first.", "error");
+      return;
+    }
     if (fn) next[fieldId] = fn;
     else delete next[fieldId];
     client.updateViewConfig(view.id, { summaries: next });
@@ -588,11 +592,11 @@ export default function GlideGrid({ client, view, search, handlers, layout, coll
               toast("Filter added. Adjust it from the Filter button.");
             },
           },
-          { label: "Hide field", icon: "eye", disabled: primary, onClick: () => client.updateViewConfig(view.id, { hidden: [...(view.config.hidden ?? []), f.id] }) },
-          ...(grouped
+          { label: client.canEditSchema ? "Hide field in shared view" : "Hide field for this session", icon: "eye", disabled: primary, onClick: () => client.updateViewConfig(view.id, { hidden: [...(view.config.hidden ?? []), f.id] }) },
+          ...(summaryOptions(f).length
             ? ([
                 "sep",
-                ...summaryOptions(f).map(fn => ({ label: `Summary: ${SUMMARY_LABELS[fn]}`, icon: view.config.summaries?.[f.id] === fn ? "check" : "rollup", onClick: () => setSummary(f.id, fn) })),
+                ...summaryOptions(f).map(fn => ({ label: `${grouped ? "Group and view summary" : "View summary"}: ${SUMMARY_LABELS[fn]}`, icon: view.config.summaries?.[f.id] === fn ? "check" : "rollup", onClick: () => setSummary(f.id, fn) })),
                 { label: "No summary", disabled: !view.config.summaries?.[f.id], onClick: () => setSummary(f.id, null) },
               ] as (MenuItem | "sep")[])
             : []),
@@ -674,7 +678,7 @@ export default function GlideGrid({ client, view, search, handlers, layout, coll
                 "sep",
               ] as (MenuItem | "sep")[])
             : []),
-          { label: "Expand record", icon: "expand", onClick: () => handlers.onExpand(id) },
+          { label: "Expand record (Shift+Space)", icon: "expand", onClick: () => handlers.onExpand(id) },
           ...(excluded ? [{ label: excluded.has(id) ? "Include in selection" : "Exclude from selection", onClick: () => toggleExcluded(id) }] : []),
           "sep",
           { label: "Insert record above", icon: "plus", disabled: !writable, onClick: () => client.createRows(tableId, [{}], { beforeId: id }) },

@@ -1,29 +1,24 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Rowflare REST API",
-    "version": "0.1.0",
-    "description": "Read and write records in a Rowflare instance with a personal access token. Modeled on the Airtable Web API: same record shape (id, createdTime, fields), field names as keys, typecast, filterByFormula, sort, view, pageSize and offset. Create a token in Settings, API tokens. Full guide: https://rowflare.com/docs/api/",
+    "title": "Rowflarey REST API",
+    "version": "0.2.0-rc.1",
+    "description": "Read and write records in a Rowflarey instance with a personal access token. Modeled on the Airtable Web API: same record shape (id, createdTime, fields), field names as keys, typecast, filterByFormula, sort, view, pageSize and offset. Create a token in Settings, API tokens. Full guide: https://github.com/yaaamin/rowflarey/blob/main/docs/api.md",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
     },
     "contact": {
-      "url": "https://github.com/rowflare-oss/rowflare"
+      "url": "https://github.com/yaaamin/rowflarey"
     }
   },
   "externalDocs": {
-    "url": "https://rowflare.com/docs/api/"
+    "url": "https://github.com/yaaamin/rowflarey/blob/main/docs/api.md"
   },
   "servers": [
     {
-      "url": "{instance}",
-      "description": "Your Rowflare instance (self-hosted or https://app.rowflare.com)",
-      "variables": {
-        "instance": {
-          "default": "https://app.rowflare.com"
-        }
-      }
+      "url": "/",
+      "description": "This instance"
     }
   ],
   "security": [

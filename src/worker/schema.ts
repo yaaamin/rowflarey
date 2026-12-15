@@ -26,7 +26,20 @@ export function ensureSchema(env: Env): Promise<void> {
   return ready;
 }
 
+export async function assertNotRestoring(env: Env) {
+  if (await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_rowflare_restore'").first()) {
+    throw new Error("Restore has not been promoted");
+  }
+}
+
 async function apply(env: Env) {
+  await assertNotRestoring(env);
+  await migrateDatabase(env);
+  await initializeInstance(env);
+}
+
+/** Recovery targets need the schema without the first-run singleton. */
+export async function migrateDatabase(env: Env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS _rowflare_schema (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)").run();
   const row = await env.DB.prepare("SELECT max(version) v FROM _rowflare_schema").first<{ v: number | null }>();
   const current = row?.v ?? 0;
@@ -50,7 +63,6 @@ async function apply(env: Env) {
       await env.DB.prepare("INSERT OR IGNORE INTO _rowflare_schema (version, applied_at) VALUES (?, ?)").bind(version, Date.now()).run();
     }
   }
-  await initializeInstance(env);
 }
 
 /** Capture legacy state once, including when the SQL migrations were applied externally. */

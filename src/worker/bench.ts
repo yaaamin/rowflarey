@@ -3,6 +3,7 @@
 // no-op baseline, because clocks inside a Durable Object do not advance during synchronous SQL.
 import type { AiQueue } from "./ai/queue";
 import { Hono } from "hono";
+import { z } from "zod";
 import type { Env } from "./env";
 import type { BaseStore, Actor } from "./base/store";
 import { defaultChoices } from "./base/store";
@@ -44,7 +45,7 @@ function ids(store: BaseStore): BenchIds {
 function setup(store: BaseStore, nprojects: number): BenchIds {
   if (store.meta("bench")) return ids(store);
   store.init("bench");
-  const projects = store.createTable(ACTOR, { name: "Projects", fields: [{ name: "Name", type: "text" }, { name: "Owner", type: "text" }] }).tableId;
+  const projects = nprojects ? store.createTable(ACTOR, { name: "Projects", fields: [{ name: "Name", type: "text" }, { name: "Owner", type: "text" }] }).tableId : "";
   const tasks = store.createTable(ACTOR, {
     name: "Tasks",
     fields: [
@@ -62,15 +63,15 @@ function setup(store: BaseStore, nprojects: number): BenchIds {
       { name: "Started", type: "date", options: { includeTime: true } },
     ],
   }).tableId;
-  const link = store.createField(tasks, { name: "Project", type: "link", options: { linkedTableId: projects } }).fieldId;
+  if (projects) store.createField(tasks, { name: "Project", type: "link", options: { linkedTableId: projects } });
   const byName = (t: string) => Object.fromEntries(store.fieldsOf(t).map(f => [f.name, f.id]));
-  const pf = byName(projects);
+  const pf: Record<string, string> = projects ? byName(projects) : {};
   const rows = Array.from({ length: nprojects }, (_, i) => {
     const r = rng(i + 1);
     return { cells: { [pf.Name]: `Project ${i + 1} ${sentence(r, 2)}`, [pf.Owner]: "user" + Math.floor(r() * 50) } };
   });
   for (let i = 0; i < rows.length; i += 1000) store.createRows(ACTOR, projects, rows.slice(i, i + 1000));
-  const out: BenchIds = { tasks, projects, f: { ...byName(tasks), Project: link, PName: pf.Name } };
+  const out: BenchIds = { tasks, projects, f: { ...byName(tasks), PName: pf.Name } };
   store.setMeta("bench", JSON.stringify(out));
   return out;
 }
@@ -86,7 +87,7 @@ function fixtureIds(store: BaseStore, tid: string) {
 function seed(store: BaseStore, n: number, offset: number, nprojects: number) {
   const b = setup(store, nprojects);
   const r = rng(1000 + offset);
-  const projectIds = fixtureIds(store, b.projects);
+  const projectIds = b.projects ? fixtureIds(store, b.projects) : [];
   const rows = [];
   for (let i = 0; i < n; i++) {
     const k = offset + i;
@@ -105,7 +106,7 @@ function seed(store: BaseStore, n: number, offset: number, nprojects: number) {
         [b.f.Email]: "person" + k + "@example.com",
         [b.f.Score]: Math.round(r() * 4000) / 10,
         [b.f.Started]: new Date(Date.UTC(2024, 0, 1) + Math.floor(r() * 600) * 86400000).toISOString(),
-        [b.f.Project]: [projectIds[Math.floor(r() * projectIds.length)]],
+        ...(projectIds.length ? { [b.f.Project]: [projectIds[Math.floor(r() * projectIds.length)]] } : {}),
       },
     });
   }
@@ -114,16 +115,21 @@ function seed(store: BaseStore, n: number, offset: number, nprojects: number) {
 }
 
 /** Adds the computed fields used by the load test: lookup of project name, rollups, and a formula. */
-function finalize(store: BaseStore) {
+function addComputations(store: BaseStore) {
   const b = ids(store);
-  if (b.f.Lookup) return stats(store);
-  b.f.Lookup = store.createField(b.tasks, { name: "Project name", type: "lookup", options: { linkFieldId: b.f.Project, targetFieldId: b.f.PName } }).fieldId;
+  if (b.f.Formula) return;
+  if (b.projects) b.f.Lookup = store.createField(b.tasks, { name: "Project name", type: "lookup", options: { linkFieldId: b.f.Project, targetFieldId: b.f.PName } }).fieldId;
   b.f.Formula = store.createField(b.tasks, { name: "Weighted", type: "formula", options: { formula: `ROUND({Amount} * {Priority}, 2)` } }).fieldId;
-  const inverse = store.field(b.f.Project).options.inverseFieldId!;
-  const amount = b.f.Amount;
-  b.f.Sum = store.createField(b.projects, { name: "Total amount", type: "rollup", options: { linkFieldId: inverse, targetFieldId: amount, fn: "sum" } }).fieldId;
-  b.f.Count = store.createField(b.projects, { name: "Task count", type: "rollup", options: { linkFieldId: inverse, targetFieldId: b.f.Name, fn: "countall" } }).fieldId;
+  if (b.projects) {
+    const inverse = store.field(b.f.Project).options.inverseFieldId!;
+    b.f.Sum = store.createField(b.projects, { name: "Total amount", type: "rollup", options: { linkFieldId: inverse, targetFieldId: b.f.Amount, fn: "sum" } }).fieldId;
+    b.f.Count = store.createField(b.projects, { name: "Task count", type: "rollup", options: { linkFieldId: inverse, targetFieldId: b.f.Name, fn: "countall" } }).fieldId;
+  }
   store.setMeta("bench", JSON.stringify(b));
+}
+
+function finalize(store: BaseStore) {
+  addComputations(store);
   drain(store);
   return stats(store);
 }
@@ -133,13 +139,14 @@ function drain(store: BaseStore) {
   while (store.hasJobs() && guard++ < 100000) store.runJobStep();
 }
 
-function stats(store: BaseStore) {
+function stats(store: BaseStore, sample = false) {
   const b = ids(store);
   const t = store.table(b.tasks);
   return {
     tasks: store.rowCount(b.tasks),
-    projects: store.rowCount(b.projects),
-    avg_row_bytes: Math.round(store.one<{ a: number }>(`SELECT avg(length(data)) a FROM ${t.phys}`)!.a),
+    projects: b.projects ? store.rowCount(b.projects) : 0,
+    task_fields: store.fieldsOf(b.tasks).length,
+    avg_row_bytes: Math.round(store.one<{ a: number }>(`SELECT avg(length(data)) a FROM (SELECT data FROM ${t.phys}${sample ? " ORDER BY id LIMIT 1000" : ""})`)!.a),
     db_bytes: store.storage.sql.databaseSize,
     pending_jobs: store.jobs().length,
   };
@@ -356,6 +363,34 @@ export async function benchCommand(store: BaseStore, cmd: string, args: Record<s
       return seed(store, args.n, args.offset, args.nprojects);
     case "finalize":
       return finalize(store);
+    case "suite_seed": {
+      const count = store.meta("bench") ? store.rowCount(ids(store).tasks) : 0;
+      if (count !== args.offset || args.n + count > 1_000_000) throw new Error("Unexpected seed offset");
+      return seed(store, args.n, count, args.nprojects);
+    }
+    case "suite_stats": {
+      const projected = store.one("SELECT 1 FROM sqlite_master WHERE name='_bench_score'");
+      return { ...stats(store, true), projected: projected ? store.one<{ n: number }>("SELECT count(*) n FROM _bench_score")!.n : 0 };
+    }
+    case "compute_batch": {
+      addComputations(store);
+      for (let i = 0; i < 4 && store.hasJobs(); i++) {
+        if (!store.peekJob()) throw new Error("Benchmark computation stalled");
+        store.runJobStep();
+      }
+      return { more: store.hasJobs() };
+    }
+    case "project_batch": {
+      const b = ids(store);
+      if (!args.offset) {
+        store.sql.exec("CREATE TABLE _bench_score(id INTEGER PRIMARY KEY, score REAL, ord TEXT NOT NULL)");
+        store.sql.exec("CREATE INDEX _bench_score_order ON _bench_score((score IS NULL), score DESC, ord, id)");
+      }
+      // Fixture IDs are dense. Build the index incrementally to bound work per request.
+      const result = store.sql.exec(`INSERT INTO _bench_score SELECT id, json_extract(data, '$.${b.f.Score}'), ord
+        FROM ${store.table(b.tasks).phys} WHERE id > ? AND id <= ?`, args.offset, args.offset + args.n);
+      return { rowsWritten: result.rowsWritten, bytes: store.sql.databaseSize };
+    }
     case "projection": {
       const b = ids(store);
       const before = store.sql.databaseSize;
@@ -401,6 +436,28 @@ function op(store: BaseStore, name: string, i: number, auto?: BenchAutomations):
       const r = store.query(b.tasks, { limit: 100, idsLimit: 300 });
       return { total: r.total, page: r.rows.length };
     }
+    case "grid_first":
+    case "grid_adjacent":
+    case "grid_group":
+    case "grid_filter":
+    case "grid_sort":
+    case "grid_formula": {
+      const q: Parameters<BaseStore["query"]>[1] = { grid: true, limit: 100, count: "defer" };
+      if (name === "grid_adjacent") q.offset = 100;
+      if (name === "grid_group") q.groupLevels = [{ fieldId: f.Status, dir: "asc" }];
+      if (name === "grid_filter") q.filters = { conjunction: "and", conditions: [{ fieldId: f.Priority, op: "gte", value: 4 }] };
+      if (name === "grid_sort" || name === "grid_formula") q.sorts = [{ fieldId: name === "grid_sort" ? f.Score : f.Formula, dir: "desc" }];
+      const result = store.query(b.tasks, q);
+      return { ids: result.ids, rows: result.rows, outline: result.outline, fields: f };
+    }
+    case "grid_edit": {
+      const id = 1 + i;
+      const prior = store.getRow(b.tasks, id)!;
+      const amount = Math.round((Number(prior.cells[f.Amount]) + 1) * 100) / 100;
+      const change = store.updateRows(ACTOR, b.tasks, [{ id, revision: prior.revision, cells: { [f.Amount]: amount } }]);
+      const row = change.changes.find(c => c.tableId === b.tasks)?.rows.find(r => r.id === id);
+      return { id, amount, row, fields: f, previousRevision: prior.revision };
+    }
     case "all_ids":
       return fixtureIds(store, b.tasks).length;
     case "window_json":
@@ -415,11 +472,13 @@ function op(store: BaseStore, name: string, i: number, auto?: BenchAutomations):
     case "edit_json":
     case "edit_typed": {
       const t = store.table(b.tasks);
-      const row = store.one<{ id: number; score: number }>(`SELECT id, json_extract(data, '$.${f.Score}') score FROM ${t.phys} ORDER BY id LIMIT 1 OFFSET ?`, (i * 7919) % store.rowCount(b.tasks))!;
+      // Dense fixture IDs let both variants select the same row without timing an OFFSET scan.
+      const row = store.one<{ id: number; score: number }>(`SELECT id, json_extract(data, '$.${f.Score}') score
+        FROM ${t.phys} WHERE id = 1 + (? % (SELECT max(id) FROM ${t.phys}))`, i * 7919)!;
       const score = row.score + 1;
       store.updateRows(ACTOR, b.tasks, [{ id: row.id, cells: { [f.Score]: score } }]);
       const extra = name === "edit_typed" ? store.sql.exec("UPDATE _bench_score SET score=? WHERE id=?", score, row.id).rowsWritten : 0;
-      return { extraRowsWritten: extra, bytes: store.sql.databaseSize };
+      return { id: row.id, score, extraRowsWritten: extra, bytes: store.sql.databaseSize };
     }
     case "filter":
       return page({ filters: { conjunction: "and", conditions: [{ fieldId: f.Status, op: "eq", value: done }, { fieldId: f.Amount, op: "gt", value: 5000 }] } });
@@ -528,6 +587,36 @@ export const benchRoutes = new Hono<{ Bindings: Env }>();
 benchRoutes.use("*", async (c, next) => {
   if (!c.env.BENCH_TOKEN || c.req.header("x-bench-token") !== c.env.BENCH_TOKEN) return c.json({ error: "Not found" }, 404);
   await next();
+});
+
+// Release measurements use a dedicated object namespace prefix. Even a valid
+// cleanup request cannot select an application base or a legacy benchmark.
+const suite = z.object({
+  base: z.string().regex(/^rc-[0-9a-f]{32}-(json|typed)$/),
+  action: z.discriminatedUnion("cmd", [
+    z.object({ cmd: z.literal("suite_seed"), offset: z.int().min(0).max(999999), n: z.int().min(1).max(1000), nprojects: z.int().min(0).max(2000) }),
+    z.object({ cmd: z.literal("project_batch"), offset: z.int().min(0).max(999999), n: z.int().min(1).max(5000) }),
+    z.object({ cmd: z.enum(["suite_stats", "compute_batch", "dispose"]) }),
+    z.object({ cmd: z.literal("op"), salt: z.int().min(0).max(999999), name: z.enum([
+      "noop", "grid_first", "grid_adjacent", "grid_group", "grid_filter", "grid_sort", "grid_formula", "grid_edit",
+      "window_json", "window_typed", "edit_json", "edit_typed",
+    ]) }),
+  ]),
+});
+
+benchRoutes.post("/suite", async c => {
+  const parsed = suite.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid benchmark request" }, 400);
+  const { base, action } = parsed.data;
+  const stub = c.env.BASE.get(c.env.BASE.idFromName("qualification:" + base));
+  if (action.cmd === "dispose") {
+    await stub.destroy();
+    return c.json({ disposed: true });
+  }
+  const call = stub as unknown as { bench(cmd: string, args: Record<string, unknown>): Promise<unknown> };
+  const start = Date.now();
+  const out = await call.bench(action.cmd, { ...action, reps: 1 });
+  return c.json({ out, op_ms: Date.now() - start, colo: (c.req.raw as { cf?: { colo?: string } }).cf?.colo });
 });
 
 benchRoutes.get("/:cmd", async c => {

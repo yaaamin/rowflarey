@@ -1,6 +1,6 @@
 {
   "name": "rowflare",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "packageManager": "bun@1.4.3",
   "private": true,
   "description": "Open-source Airtable alternative that runs on your own Cloudflare account.",
@@ -15,6 +15,8 @@
     "build:docker": "bun run build:web && wrangler deploy --dry-run --outdir dist/worker && node docker/export-options.mjs",
     "deploy": "bun run build && wrangler deploy",
     "start": "node docker/server.mjs",
+    "recovery": "node scripts/recovery.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

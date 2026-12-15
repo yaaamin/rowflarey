@@ -1,4 +1,5 @@
 import documented from "../../docs/openapi.json";
+import { productName } from "../shared/product";
 import { COMPUTED_TYPES, type Field, type Schema } from "../shared/types";
 
 export type FieldKeys = "names" | "ids";
@@ -194,8 +195,8 @@ export function buildBaseOpenApi(base: { id: string; name: string }, schema: Sch
   }
   return {
     openapi: "3.1.0",
-    info: { title: `${base.name} — Rowflare API`, version: documented.info.version, description: `Live schema reference for base ${base.id}, schema version ${schema.version}. ${writable ? "Read and write" : "Read-only"} access. Refresh after schema changes. Field shapes describe canonical inputs; the API also normalizes permissive inputs (invalid values can clear cells). Computed fields cannot be written. Session-authenticated writes require x-rf: 1. Permissions are checked on every request.` },
-    servers: [{ url: "/", description: "This Rowflare instance" }],
+    info: { title: `${base.name} | ${productName} API`, version: documented.info.version, description: `Live schema reference for base ${base.id}, schema version ${schema.version}. ${writable ? "Read and write" : "Read-only"} access. Refresh after schema changes. Field shapes describe canonical inputs; the API also normalizes permissive inputs (invalid values can clear cells). Computed fields cannot be written. Session-authenticated writes require x-rf: 1. Permissions are checked on every request.` },
+    servers: [{ url: "/", description: `This ${productName} instance` }],
     security: [{ bearerAuth: [] }, { sessionAuth: [] }],
     tags, paths,
     components: { securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", description: "Personal access token from Settings → API tokens" }, sessionAuth: { type: "apiKey", in: "cookie", name: "rf_session", description: "Existing browser session; do not copy cookie values. Writes require x-rf: 1." } }, schemas },

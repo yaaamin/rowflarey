@@ -29,7 +29,7 @@ export interface ViewState {
   groups?: (string | null)[];
   /** Grid grouping: per id, the key of each group level (JSON text for arrays), null when empty. */
   groupKeys?: (string | null)[][];
-  /** Grid group summaries by group path (JSON of the key prefix), then field id. */
+  /** Summaries by group path and field id. The empty path holds all matching records. */
   summaries?: Map<string, Record<string, number | string | null>>;
   loading: boolean;
   error?: string;
@@ -380,9 +380,9 @@ export class BaseClient {
         pageStart: paged ? (cursor && prev ? (prev.pageStart ?? 0) + prev.ids.length : 0) : undefined,
         groups: res.groups && prefix?.groups ? prefix.groups.concat(res.groups) : res.groups,
         groupKeys: res.groupKeys && prefix?.groupKeys ? prefix.groupKeys.concat(res.groupKeys) : res.groupKeys,
-        summaries: grouped ? prefix?.summaries : undefined, nextCursor: isGrid ? undefined : res.nextCursor, total, countPending, loading: false,
+        summaries: isGrid ? prefix?.summaries : undefined, nextCursor: isGrid ? undefined : res.nextCursor, total, countPending, loading: false,
       });
-      if (grouped && !prefix?.summaries) void this.loadSummaries(viewId, signal);
+      if (isGrid && !prefix?.summaries) void this.loadSummaries(viewId, signal);
       if (dated && !this.unscheduled.has(viewId)) void this.loadUnscheduled(viewId, signal);
       if (!countPending) return;
       const result = await this.read<{ total: number }>(url, { ...body, cursor: res.nextCursor, count: "only" }, signal);
@@ -433,23 +433,24 @@ export class BaseClient {
     }
   }
 
-  /** Grid group summaries: one aggregate per level, keyed like the header paths. */
+  /** Level zero covers the full filtered result, independent of the loaded window. */
   private async loadSummaries(viewId: string, signal: AbortSignal) {
     const v = this.view(viewId);
     const levels = v?.config.groups ?? [];
     const entries = Object.entries(v ? validSummaries(this.fields(v.tableId), v.config.summaries ?? {}) : {});
-    if (!v || !levels.length || !entries.length) return;
+    if (!v || !entries.length) return;
     const metrics = entries.map(([fieldId, fn]) => ({ fn, fieldId, as: fieldId }));
     try {
       const map = new Map<string, Record<string, number | string | null>>();
       // One request per level, all at once.
       const results = await Promise.all(
-        levels.map((_, i) =>
-          this.read<{ groups: { key: (string | null)[]; values: Record<string, number | string | null> }[] }>(`/api/bases/${this.baseId}/aggregate`, {
+        Array.from({ length: levels.length + 1 }, (_, depth) =>
+          this.read<AggregateResult>(`/api/bases/${this.baseId}/aggregate`, {
             tableId: v.tableId,
-            viewId,
+            // A saved view would add its old filters to the current session filters.
+            filters: v.config.filters,
             search: this.viewSearch.get(viewId) ?? "",
-            groupBy: levels.slice(0, i + 1).map(g => ({ fieldId: g.fieldId })),
+            groupBy: levels.slice(0, depth).map(g => ({ fieldId: g.fieldId })),
             fanOut: false,
             dayOffset: -new Date().getTimezoneOffset(),
             metrics,
@@ -665,7 +666,7 @@ export class BaseClient {
    * Edits cells. Values must already be in stored form unless typecast is set (paste, CSV),
    * in which case the server converts them and the cache waits for its answer.
    */
-  async updateCells(tableId: string, updates: { id: number; cells: Cells; revision?: number }[], opts: { typecast?: boolean; undo?: boolean; label?: string } = {}) {
+  async updateCells(tableId: string, updates: { id: number; cells: Cells; revision?: number }[], opts: { typecast?: boolean; undo?: boolean; label?: string; onChanged?: () => void } = {}) {
     if (!updates.length) return;
     const original = await this.snapshots(tableId, updates.map(u => u.id)).catch(toastError);
     if (!original) return;
@@ -696,6 +697,7 @@ export class BaseClient {
         };
         this.history.push({ label: opts.label ?? "Edit", undo: () => apply("before"), redo: () => apply("after") });
       }
+      if (edits.length && !this.closed) opts.onChanged?.();
     } catch (e) {
       toastError(e);
     }

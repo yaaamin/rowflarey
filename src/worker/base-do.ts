@@ -1,6 +1,9 @@
 // One Durable Object per base: owns the base's SQLite data, applies every write,
 // pushes changes to connected clients (WebSocket Hibernation) and runs batch jobs from its alarm.
 import { DurableObject } from "cloudflare:workers";
+import { objectPage, type PageOperation } from "./recovery/pages";
+import { assertNotRestoring } from "./schema";
+import { alarmTelemetry } from "./telemetry";
 import type { Env } from "./env";
 import { attachments } from "./attachments";
 import { readImages } from "./ai/images";
@@ -232,7 +235,7 @@ export class BaseDO extends DurableObject<Env> {
       } catch (e) {
         // Keep working with the last plan while the hosting cannot answer; try again in 10 seconds.
         if (!this.plan) throw e;
-        console.error("plan lookup failed, using the last plan", e);
+        console.error("plan lookup failed, using the last plan");
         this.planAt = Date.now() - 50_000;
       }
     }
@@ -242,8 +245,8 @@ export class BaseDO extends DurableObject<Env> {
       try {
         this.wsRuns.used = await monthlyUsage(this.env, ws, "automationRuns", month);
         this.wsRuns.month = month;
-      } catch (e) {
-        console.error("run count lookup failed", e);
+      } catch {
+        console.error("run count lookup failed");
       }
     }
   }
@@ -282,8 +285,8 @@ export class BaseDO extends DurableObject<Env> {
       try {
         const total = await addMonthlyUsage(this.env, ws, "automationRuns", month, n);
         if (month === monthOf(Date.now())) Object.assign(this.wsRuns, { month, used: total });
-      } catch (e) {
-        console.error("run count write failed", e);
+      } catch {
+        console.error("run count write failed");
         this.wsRuns.pending.set(month, (this.wsRuns.pending.get(month) ?? 0) + n);
       }
     }
@@ -809,7 +812,40 @@ export class BaseDO extends DurableObject<Env> {
     if (current === null || current > at) await this.ctx.storage.setAlarm(at);
   }
 
+  async recoveryPage(id: string, action: PageOperation, at: number) {
+    const mode = this.env.RECOVERY_MODE;
+    if ((mode !== "backup" && mode !== "restore") || !this.ctx.id.equals(this.env.BASE.idFromName(id))) throw new Error("Recovery disabled");
+    return objectPage(this.store, id, action, at, mode === "restore");
+  }
+
+  private recoveryChecked = false;
+
   override async alarm() {
+    if (this.env.RECOVERY_MODE) {
+      await this.ctx.storage.setAlarm(Date.now() + 60_000);
+      return;
+    }
+    if (!this.recoveryChecked) {
+      try {
+        await assertNotRestoring(this.env);
+        this.recoveryChecked = true;
+      } catch {
+        await this.ctx.storage.setAlarm(Date.now() + 60_000);
+        return;
+      }
+    }
+    if (this.env.OPERATION_LOGS !== "true") return this.processAlarm();
+    const start = Date.now();
+    let failed = true;
+    try {
+      await this.processAlarm();
+      failed = false;
+    } finally {
+      alarmTelemetry(this.store, start, failed, this.ctx.getWebSockets().length);
+    }
+  }
+
+  private async processAlarm() {
     await this.refreshSockets();
     await this.refreshPlan();
     if (this.store.queue.hasBulk()) {
@@ -890,6 +926,7 @@ export class BaseDO extends DurableObject<Env> {
   }
 
   override async fetch(req: Request): Promise<Response> {
+    if (this.env.RECOVERY_MODE) return new Response(null, { status: 503 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const userId = req.headers.get("x-user-id") ?? "";
     const name = decodeURIComponent(req.headers.get("x-user-name") ?? "Guest");
@@ -905,6 +942,7 @@ export class BaseDO extends DurableObject<Env> {
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [userId]);
     server.serializeAttachment(access);
+    this.logSockets("open");
     // No await between fresh authorization, replay and subscription to live changes.
     const params = new URL(req.url).searchParams;
     if (params.has("sync")) {
@@ -921,6 +959,7 @@ export class BaseDO extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    if (this.env.RECOVERY_MODE) return ws.close(1012, "Maintenance");
     if (typeof message !== "string" || message.length > 2000) return;
     let msg: ClientMessage;
     try {
@@ -943,11 +982,19 @@ export class BaseDO extends DurableObject<Env> {
     } catch {
       // Already closed.
     }
+    this.logSockets("close", ws);
     this.broadcastPresence(ws);
   }
 
   override async webSocketError(ws: WebSocket) {
+    this.logSockets("error", ws);
     this.broadcastPresence(ws);
+  }
+
+  private logSockets(action: "open" | "close" | "error", except?: WebSocket) {
+    if (this.env.OPERATION_LOGS !== "true") return;
+    const sockets = this.ctx.getWebSockets().filter(socket => socket !== except && socket.readyState === WebSocket.OPEN).length;
+    console.log(JSON.stringify({ event: "socket", action, sockets }));
   }
 
   private broadcastPresence(except?: WebSocket) {

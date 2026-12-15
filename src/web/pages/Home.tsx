@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { useAppearance } from "../preferences";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useAppearance, usePreference } from "../preferences";
 import { Menu } from "@base-ui/react/menu";
 import { ApiError, del, get, getConfig, patch, post, type AppConfig, type Me, type WorkspaceInfo } from "../api";
 import type { BaseRow } from "../../shared/workspaces";
@@ -8,6 +8,7 @@ import { Reader } from "./Reader";
 import { PolicyEditor } from "./PolicyEditor";
 import { BasePrivacy } from "./BasePrivacy";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { productName } from "../../shared/product";
 import { Avatar, Button, confirmDialog, Icon, Logo, Modal, Spinner } from "../ui";
 import { toastError } from "../toast";
 import { fmtUsage, limitOf, setLimitContext, upgradeTarget } from "../limits";
@@ -94,7 +95,7 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
   return (
     <div className={styles.page}>
       <header className={styles.bar}>
-        <Link to="/" className={styles.brand} aria-label="Rowflare home"><Logo size={24} /><span>Rowflare</span></Link>
+        <Link to="/" className={styles.brand} aria-label={`${productName} home`}><Logo size={24} /><span>{productName}</span></Link>
         {me.workspaces.length > 0 && <Menu.Root>
           <Menu.Trigger className={styles.switcher} aria-label={`Switch workspace: ${ws?.name ?? "Choose workspace"}`}>
             <span>{ws?.name ?? "Choose workspace"}</span><Icon name="chevron" size={14} />
@@ -119,7 +120,7 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
       <main className={styles.main}>
         {config?.accountMail && user.emailVerified === false && <VerifyBanner email={user.email} />}
         {configFailed && <div className="banner" role="alert">Could not load workspace options. <Button onClick={retry}>Retry</Button></div>}
-        {ws ? <Directory key={`${ws.id}:${ws.role}`} ws={ws} config={config} retry={retry} /> : (
+        {ws ? <Directory accountId={user.id} key={`${user.id}:${ws.id}:${ws.role}`} ws={ws} config={config} retry={retry} /> : (
           <section className={styles.empty}>
             <Icon name="table" size={32} />
             <h1>{workspaceId ? "Workspace unavailable" : "No workspace access"}</h1>
@@ -166,7 +167,20 @@ function LoadError({ error, title, retry }: { error: Error; title: string; retry
   </section>;
 }
 
-function Directory({ ws, config, retry }: { ws: WorkspaceInfo; config: AppConfig | null; retry: () => void }) {
+function Directory({ accountId, ws, config, retry }: { accountId: string; ws: WorkspaceInfo; config: AppConfig | null; retry: () => void }) {
+  const [favorites, saveFavorites] = usePreference(`${accountId}:${ws.id}:starredBases`, "");
+  const starred = new Set(favorites.split(",").filter(Boolean));
+  const movedStar = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!movedStar.current) return;
+    document.getElementById(`star-base-${movedStar.current}`)?.focus();
+    movedStar.current = null;
+  }, [favorites]);
+  const toggleStar = (id: string) => {
+    movedStar.current = id;
+    if (!starred.delete(id)) starred.add(id);
+    saveFavorites([...starred].join(","));
+  };
   const [bases, setBases] = useState<BaseRow[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [query, setQuery] = useState("");
@@ -190,6 +204,16 @@ function Directory({ ws, config, retry }: { ws: WorkspaceInfo; config: AppConfig
   const canEdit = can(ws.role, "createBase");
   const term = query.trim().toLowerCase();
   const matches = bases?.filter(base => base.name.toLowerCase().includes(term)) ?? [];
+  const favoritesList = matches.filter(base => starred.has(base.id));
+  const otherBases = matches.filter(base => !starred.has(base.id));
+  const renderList = (rows: BaseRow[], title: string) => rows.length > 0 && <>
+    {favoritesList.length > 0 && <h3 className={styles.sectionTitle}>{title}</h3>}
+    <ul className={styles.list} aria-label={title}>
+      {rows.map(base => <BaseCard key={base.id} base={base} starred={starred.has(base.id)} onStar={() => toggleStar(base.id)}
+        onRead={() => setModal({ reader: base })} onPolicy={() => setModal({ policy: base })} canEdit={canEdit} isOwner={ws.role === "owner"}
+        onAccess={() => setModal({ access: base })} onRename={() => setModal({ rename: base })} onDelete={() => removeBase(base)} />)}
+    </ul>
+  </>;
   return (
     <div className={styles.directory}>
       {bases && <UsageNotice key={bases.length} ws={ws} billing={!!config?.billing} />}
@@ -213,9 +237,10 @@ function Directory({ ws, config, retry }: { ws: WorkspaceInfo; config: AppConfig
           </div>}
         </section> : !matches.length ? <section className={styles.empty}>
           <h2 role="status">No matching bases</h2><Button onClick={() => setQuery("")}>Clear search</Button>
-        </section> : <ul className={styles.list} aria-label="Bases">
-          {matches.map(base => <BaseCard key={base.id} base={base} onRead={() => setModal({ reader: base })} onPolicy={() => setModal({ policy: base })} canEdit={canEdit} isOwner={ws.role === "owner"} onAccess={() => setModal({ access: base })} onRename={() => setModal({ rename: base })} onDelete={() => removeBase(base)} />)}
-        </ul>}
+        </section> : <>
+          {renderList(favoritesList, "Starred bases")}
+          {renderList(otherBases, favoritesList.length ? "Other bases" : "Bases")}
+        </>}
       {modal && "newBase" in modal && config && <NewBaseModal ws={ws} config={config} initialChoice={modal.newBase} onClose={() => setModal(null)} />}
       {modal && "reader" in modal && <Reader base={modal.reader} close={() => setModal(null)} />}
       {modal && "policy" in modal && <PolicyEditor base={modal.policy} close={() => setModal(null)} saved={retry} />}
@@ -238,7 +263,7 @@ function Directory({ ws, config, retry }: { ws: WorkspaceInfo; config: AppConfig
   );
 }
 
-function BaseCard({ base, canEdit, isOwner, onRead, onPolicy, onAccess, onRename, onDelete }: { base: BaseRow; onRead: () => void; onPolicy: () => void; canEdit: boolean; isOwner: boolean; onAccess: () => void; onRename: () => void; onDelete: () => void }) {
+function BaseCard({ base, starred, onStar, canEdit, isOwner, onRead, onPolicy, onAccess, onRename, onDelete }: { base: BaseRow; starred: boolean; onStar: () => void; onRead: () => void; onPolicy: () => void; canEdit: boolean; isOwner: boolean; onAccess: () => void; onRename: () => void; onDelete: () => void }) {
   return (
     <li className={styles.card}>
       {base.reader ? <button className={styles.open} onClick={onRead}>
@@ -250,6 +275,9 @@ function BaseCard({ base, canEdit, isOwner, onRead, onPolicy, onAccess, onRename
           <small>{base.restricted && "Restricted · "}Created {new Date(base.created_at).toLocaleDateString()}</small>
         </span>
       </Link>}
+      <button id={`star-base-${base.id}`} className={styles.options} aria-label={`Star ${base.name}`} aria-pressed={starred} title={starred ? "Remove from starred bases" : "Star base"} onClick={onStar}>
+        <span aria-hidden="true">{starred ? "★" : "☆"}</span>
+      </button>
       {canEdit && !base.reader && <Menu.Root>
         <Menu.Trigger className={styles.options} aria-label={`Options for ${base.name}`}><Icon name="dots" /></Menu.Trigger>
         <Popup>

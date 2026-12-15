@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import path from "node:path";
+import { claimVolume } from "./ownership.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const bundleDir = path.join(root, "dist/worker");
@@ -19,9 +20,11 @@ if (!existsSync(optionsPath)) {
   process.exit(1);
 }
 mkdirSync(dataDir, { recursive: true });
+claimVolume(dataDir, process.env.STORAGE_GENERATION);
 
 // Environment variables that the Worker reads; see docs/self-hosting.md.
 const VARS = ["MODE", "ALLOW_SIGNUP", "INSTANCE_SETUP_CODE", "INSTANCE_ADOPTION_CODE", "APP_URL", "BENCH_TOKEN", "SECRET_KEY", "AUTOMATION_ALLOW_PRIVATE", "AUTOMATION_MONTHLY_RUNS", "AI_WORKERS_MONTHLY_CALLS", "AUTH_EMAIL", "MAIL_PROVIDER", "MAIL_FROM", "RESEND_API_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USERNAME", "SMTP_PASSWORD",
+  "OPERATION_LOGS", "RECOVERY_MODE", "RECOVERY_TOKEN", "RECOVERY_PROMOTE",
   "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_MFA_ACR",
   "S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"];
 const bindings = { MODE: "selfhost" };
@@ -81,7 +84,7 @@ const mf = new Miniflare(
 );
 
 const url = await mf.ready;
-console.log(`Rowflare listening on ${url} (mode ${bindings.MODE}, data in ${dataDir})`);
+console.log(`Rowflarey listening on ${url} (mode ${bindings.MODE}, data in ${dataDir})`);
 
 // workerd does not fire cron triggers by itself, so dispatch them from here.
 // Rowflare only uses the minute and hour fields; the other fields are treated as "*".
@@ -107,7 +110,7 @@ async function tick() {
 }
 
 // Align to the start of each minute.
-setTimeout(() => {
+if (!bindings.RECOVERY_MODE) setTimeout(() => {
   tick();
   setInterval(tick, 60_000);
 }, 60_000 - (Date.now() % 60_000));

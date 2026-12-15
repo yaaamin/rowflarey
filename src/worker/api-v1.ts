@@ -67,7 +67,7 @@ apiV1.get("/:base/:table", async c => {
   const onlySet = only ? new Set(only.map(k => resolveField(x.fields, k)?.id).filter((v): v is string => !!v)) : undefined;
   const limit = Math.min(MAX_PAGE, pageSize, maxRecords - offset);
   if (limit <= 0) return c.json({ records: [] });
-  const { rows, partial } = await recordPage(x, {
+  const { rows, partial } = await recordPage(c, x, {
     viewId: view?.id, sorts: sorts.length ? sorts : undefined, offset, limit, count: "defer",
   }, c.req.query("filterByFormula"));
   const next = partial && offset + limit < maxRecords ? String(offset + limit) : undefined;

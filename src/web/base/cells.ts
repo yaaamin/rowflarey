@@ -100,7 +100,7 @@ function baseGridCell(f: Field, r: Row | undefined, writable: boolean, members: 
     case "number":
       return { kind: GridCellKind.Number, data: typeof v === "number" ? v : undefined, displayData: text, allowOverlay: !ro, readonly: ro, contentAlign: "right", copyData: text };
     case "checkbox":
-      return { kind: GridCellKind.Boolean, data: !!v, allowOverlay: false, readonly: ro };
+      return { kind: GridCellKind.Boolean, data: !!v, maxSize: 16, allowOverlay: false, readonly: ro };
     case "attachment": {
       const list = (v as Attachment[] | undefined) ?? [];
       if (list.length && list.every(isImage)) return { kind: GridCellKind.Image, data: list.map(a => fileUrl(a.key)), allowOverlay: false, readonly: true, copyData: text };

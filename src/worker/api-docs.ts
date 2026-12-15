@@ -1,4 +1,5 @@
 import documented from "../../docs/openapi.json";
+import { productName } from "../shared/product";
 
 type Route = { method: string; path: string };
 type PathItem = Record<string, unknown>;
@@ -33,9 +34,9 @@ export function buildOpenApi(routes: readonly Route[]) {
   }
   return {
     ...documented,
-    info: { ...documented.info, title: "Rowflare API" },
+    info: { ...documented.info, title: `${productName} API` },
     // Relative to the document, so Try It targets this instance (also behind a reverse proxy).
-    servers: [{ url: "/", description: "This Rowflare instance" }],
+    servers: [{ url: "/", description: `This ${productName} instance` }],
     tags: [...documented.tags,
       { name: "Application API", description: "Registered application routes; schemas are not yet documented." },
       { name: "MCP", description: "Model Context Protocol transport." },

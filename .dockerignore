@@ -8,7 +8,10 @@ data
 .playwright-mcp
 site
 bench
-docs
+docs/*
+!docs/openapi.json
+.env
+.env.*
 .scratch
 test
 *.log

@@ -83,8 +83,8 @@ export async function createAccount(env: Env, a: { email: string; name?: string;
   try {
     if (a.invite) await syncMembers(env, membership.results[0]!.workspace_id);
     else await hosting().onWorkspaceCreated?.(env, wsId, userId);
-  } catch (err) {
-    console.error("account workspace notification failed", err);
+  } catch {
+    console.error("account workspace notification failed");
   }
   return userId;
 }

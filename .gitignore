@@ -6,3 +6,4 @@ dist/
 .DS_Store
 .playwright-mcp/
 data/
+node_modules.old/

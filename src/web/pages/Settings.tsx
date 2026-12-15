@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, del, get, getConfig, patch, post, type Me, type WorkspaceInfo } from "../api";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { router, settingsRoute } from "../router";
+import { productName } from "../../shared/product";
 import { Avatar, Button, confirmDialog, copyText, Icon, Logo, Spinner } from "../ui";
 import { toast, toastError } from "../toast";
 import type { Member, Role } from "../../shared/types";
@@ -69,7 +70,7 @@ export default function Settings({ tab }: { tab: string }) {
   return (
     <div className="app-page">
       <header className="topbar">
-        <Link to="/" className="brand"><Logo size={24} /> <span className="brand-text">Rowflare</span></Link>
+        <Link to="/" className="brand"><Logo size={24} /> <span className="brand-text">{productName}</span></Link>
         <span className="topbar-sep" />
         <Link to="/" className="btn btn-ghost btn-sm"><Icon name="back" size={14} /> Back to bases</Link>
       </header>
@@ -559,7 +560,7 @@ function ProviderForm({ ws, provider, saved, disabled, onChanged }: { ws: Worksp
         <label className="field-label">From address</label>
         <input className="input" type="email" value={from} onChange={e => setFrom(e.target.value)} placeholder="automations@example.com" required />
         <label className="field-label">From name</label>
-        <input className="input" value={fromName} onChange={e => setFromName(e.target.value)} placeholder="Rowflare" />
+        <input className="input" value={fromName} onChange={e => setFromName(e.target.value)} placeholder={productName} />
         <ErrorLine error={action.error} />
         <div className="row">
           <Submit busy={action.busy} disabled={disabled}>Save</Submit>

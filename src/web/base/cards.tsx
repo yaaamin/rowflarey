@@ -1,6 +1,7 @@
 import { Combobox } from "../Combobox";
 // Record cards shared by kanban, gallery and calendar: cover image, title, first fields with a value.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { VisibilityActions } from "./Toolbar";
 import type { Attachment, Field, Row, View } from "../../shared/types";
 import { fileUrl } from "../api";
 import { Icon, Popover } from "../ui";
@@ -115,23 +116,29 @@ export function RecordCard(props: {
 
 /** Cover and card field settings; view-specific controls go in `children` above them. */
 export function CardSettings({ client, view, anchor, onClose, exclude = [], children }: { client: BaseClient; view: View; anchor: HTMLElement; onClose: () => void; exclude?: string[]; children?: ReactNode }) {
-  const t = client.table(view.tableId);
-  const all = client.orderedFields(view);
-  const attachments = all.filter(f => f.type === "attachment");
-  const hidden = new Set(view.config.hidden ?? []);
-  const list = all.filter(f => f.id !== t?.primaryFieldId && !exclude.includes(f.id));
-  const toggle = (id: string) => {
-    const next = new Set(hidden);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    client.updateViewConfig(view.id, { hidden: [...next] });
-  };
+  const attachments = client.orderedFields(view).filter(f => f.type === "attachment");
   const ro = !client.writable;
   return (
     <Popover anchor={anchor} onClose={onClose} width={300} align="end" className="kb-settings">
       {children}
       <label className="field-label">Card cover</label>
       <Combobox className="input" disabled={ro} value={view.config.coverFieldId ?? ""} onValueChange={value => client.updateViewConfig(view.id, { coverFieldId: value || undefined })} options={[{ value: "", label: "No cover" }, ...(attachments.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
+      <CardVisibility key={JSON.stringify(view.config.hidden)} client={client} view={view} exclude={exclude} onClose={onClose} />
+    </Popover>
+  );
+}
+
+function CardVisibility({ client, view, exclude, onClose }: { client: BaseClient; view: View; exclude: string[]; onClose: () => void }) {
+  const primary = client.table(view.tableId)?.primaryFieldId;
+  const list = client.orderedFields(view).filter(f => f.id !== primary && !exclude.includes(f.id));
+  const [hidden, setHidden] = useState(() => new Set(view.config.hidden ?? []));
+  const changed = list.some(f => hidden.has(f.id) !== !!view.config.hidden?.includes(f.id));
+  const toggle = (id: string) => {
+    const next = new Set(hidden);
+    if (!next.delete(id)) next.add(id);
+    setHidden(next);
+  };
+  return <>
       <div className="kb-settings-head">
         <label className="field-label">Fields on cards</label>
         <span className="muted small">First {CARD_FIELDS} with a value</span>
@@ -140,12 +147,12 @@ export function CardSettings({ client, view, anchor, onClose, exclude = [], chil
         {list.length === 0 && <div className="muted small">No other fields</div>}
         {list.map(f => (
           <label key={f.id} className="kb-settings-field">
-            <input type="checkbox" checked={!hidden.has(f.id)} disabled={ro} onChange={() => toggle(f.id)} />
+            <input type="checkbox" checked={!hidden.has(f.id)} disabled={!client.writable} onChange={() => toggle(f.id)} />
             <Icon name={f.type} size={14} />
             <span className="grow">{f.name}</span>
           </label>
         ))}
       </div>
-    </Popover>
-  );
+      {changed && <VisibilityActions client={client} view={view} hidden={hidden} onClose={onClose} />}
+  </>;
 }

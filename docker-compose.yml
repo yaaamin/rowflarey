@@ -1,13 +1,20 @@
 services:
   rowflare:
-    image: ghcr.io/rowflare-oss/rowflare:latest
-    # To build from this checkout instead of pulling: docker compose up --build
+    image: rowflarey:local
+    pull_policy: build
     build: .
     restart: unless-stopped
     ports:
       - "8787:8787"
     environment:
       INSTANCE_SETUP_CODE: ${INSTANCE_SETUP_CODE:-}
+      SECRET_KEY: ${SECRET_KEY:-}
+      STORAGE_GENERATION: ${STORAGE_GENERATION:-0}
+      OPERATION_LOGS: ${OPERATION_LOGS:-false}
+      BENCH_TOKEN: ${BENCH_TOKEN:-}
+      RECOVERY_MODE: ${RECOVERY_MODE:-}
+      RECOVERY_TOKEN: ${RECOVERY_TOKEN:-}
+      RECOVERY_PROMOTE: ${RECOVERY_PROMOTE:-}
       INSTANCE_ADOPTION_CODE: ${INSTANCE_ADOPTION_CODE:-}
       # Public URL of the instance, used for absolute links such as invites.
       APP_URL: ${APP_URL:-http://localhost:8787}

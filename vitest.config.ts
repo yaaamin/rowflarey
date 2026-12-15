@@ -14,7 +14,7 @@ export default defineConfig({
             wrangler: { configPath: "./wrangler.jsonc" },
             // Bindings here win over .dev.vars, so a developer's local settings (test hosting, mail) do not reach the tests.
             miniflare: {
-              bindings: { ...storage, OIDC_ISSUER: "", OIDC_CLIENT_ID: "", OIDC_CLIENT_SECRET: "", OIDC_MFA_ACR: "", TEST_MIGRATIONS: await readD1Migrations("./migrations"), MODE: "selfhost", INSTANCE_SETUP_CODE: "vitest-instance-setup-code-not-for-production", INSTANCE_ADOPTION_CODE: "vitest-admin-adoption-code-not-for-production", SECRET_KEY: "vitest-secret-key", AUTOMATION_ALLOW_PRIVATE: "false", DEV_TEST_HOSTING: "false", MAIL_PROVIDER: "" },
+              bindings: { ...storage, BENCH_TOKEN: "vitest-only-benchmark", OPERATION_LOGS: "", RECOVERY_MODE: "", RECOVERY_TOKEN: "", RECOVERY_PROMOTE: "", OIDC_ISSUER: "", OIDC_CLIENT_ID: "", OIDC_CLIENT_SECRET: "", OIDC_MFA_ACR: "", TEST_MIGRATIONS: await readD1Migrations("./migrations"), MODE: "selfhost", INSTANCE_SETUP_CODE: "vitest-instance-setup-code-not-for-production", INSTANCE_ADOPTION_CODE: "vitest-admin-adoption-code-not-for-production", SECRET_KEY: "vitest-secret-key", AUTOMATION_ALLOW_PRIVATE: "false", DEV_TEST_HOSTING: "false", MAIL_PROVIDER: "" },
             },
           })),
         ],

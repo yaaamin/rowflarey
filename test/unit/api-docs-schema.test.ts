@@ -41,7 +41,7 @@ function checkReferences(spec: ReturnType<typeof generate>) {
 describe("live base OpenAPI", () => {
   it("generates concrete paths, unique stable identifiers and no discovered app routes", () => {
     const spec = generate();
-    expect(spec.info.title).toBe("Actual base — Rowflare API");
+    expect(spec.info.title).toBe("Actual base | Rowflarey API");
     expect(spec.paths[tablePath].post).toBeDefined();
     expect(spec.paths[`${tablePath}/{recordId}/paths`].get).toBeDefined();
     expect(spec.paths["/api/v1/{baseId}/{table}"]).toBeUndefined();

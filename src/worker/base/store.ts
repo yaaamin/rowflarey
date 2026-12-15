@@ -12,7 +12,8 @@ import type { Cells, Choice, Field, FieldOptions, FieldType, GroupLevel, JobInfo
 import { keyedFieldIds, keyTableOf, MATCH_TYPES, matchKey, validMatches } from "../../shared/matches";
 import { allowedEdges, MAX_PATH_DEPTH, pathFieldProblem } from "../../shared/paths";
 import { BaseJobs, type BulkRequest } from "./jobs";
-import { checkRevision, migrateHistory, RecordConflict, RecordHistory, revisionColumns } from "./history";
+import { checkRevision, migrateHistory, RecordConflict, RecordHistory } from "./history";
+import { createPhysicalTable } from "./physical";
 import { hopsTo, nodeKey, planOf, Reach, REACH_LIMITS, type PathPlan, type ReachLimits } from "./reach";
 import { COLORS, COMPUTED_TYPES, groupsByDay, isDateField, isNumberField } from "../../shared/types";
 import { coerceCell, displayCell, formulaValue, type CoerceContext } from "../../shared/cells";
@@ -1681,8 +1682,7 @@ export class BaseStore {
     const last = this.one<{ o: string | null }>("SELECT max(ord) o FROM _tables")?.o ?? null;
     let result!: MutationResult;
     this.storage.transactionSync(() => {
-      this.sql.exec(`CREATE TABLE ${phys} (id INTEGER PRIMARY KEY AUTOINCREMENT, ord TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, created_by TEXT, updated_by TEXT, ${revisionColumns})`);
-      this.sql.exec(`CREATE INDEX ${phys}_ord ON ${phys} (ord)`);
+      createPhysicalTable(this.sql, phys);
       const fieldInputs: FieldInput[] = input.fields?.length
         ? input.fields
         : [
@@ -1783,13 +1783,16 @@ export class BaseStore {
     this.sql.exec("INSERT INTO _files (key, size, created_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET size = excluded.size", key, Math.max(0, size), now);
   }
 
-  /**
-   * Bytes of this base's files for the workspace's storage count, and the files to delete from R2.
-   * A file counts while a cell refers to it (once, however many cells do) and for a day after upload, so uploads
-   * that were never attached cannot be repeated for free. A file no cell has referred to for a week is swept.
-   * Files from before this table existed are counted by their cell size, never below zero.
-   */
-  storageScan(now: number): { bytes: number; sweep: string[] } {
+  /** Read-only inventory. A null size means the key predates upload tracking. */
+  recoveryFiles(now: number) {
+    const sizes = new Map<string, number | null>();
+    for (const key of this.referencedFiles().keys()) sizes.set(key, null);
+    for (const { key } of this.all<{ key: string }>("SELECT DISTINCT j.value AS key FROM _deleted, json_each(files) j WHERE expires > ?", now)) sizes.set(key, null);
+    for (const { key, size } of this.all<{ key: string; size: number }>("SELECT key,size FROM _files")) sizes.set(key, size);
+    return sizes;
+  }
+
+  private referencedFiles() {
     const referenced = new Map<string, number>();
     for (const f of this.c.fields.values()) {
       if (f.type !== "attachment" || !isSafeId(f.id)) continue;
@@ -1799,6 +1802,17 @@ export class BaseStore {
         if (typeof r.k === "string" && !referenced.has(r.k)) referenced.set(r.k, Number(r.s));
       }
     }
+    return referenced;
+  }
+
+  /**
+   * Bytes of this base's files for the workspace's storage count, and the files to delete from R2.
+   * A file counts while a cell refers to it (once, however many cells do) and for a day after upload, so uploads
+   * that were never attached cannot be repeated for free. A file no cell has referred to for a week is swept.
+   * Files from before this table existed are counted by their cell size, never below zero.
+   */
+  storageScan(now: number): { bytes: number; sweep: string[] } {
+    const referenced = this.referencedFiles();
     const files = new Map(this.all<{ key: string; size: number; created_at: number; unref_since: number | null }>("SELECT key, size, created_at, unref_since FROM _files").map(r => [r.key, r]));
     let bytes = 0;
     for (const [key, cellSize] of referenced) {
@@ -2067,8 +2081,7 @@ export class BaseStore {
   private createLinkPair(tableId: string, fieldId: string, linkedTableId: string | undefined, dir: FieldOptions = {}): FieldOptions {
     if (!linkedTableId || !this.c.tables.has(linkedTableId)) throw new UserError("Choose a table to link to");
     const lt = "l_" + this.nextSeq("link");
-    this.sql.exec(`CREATE TABLE ${lt} (a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (a, b)) WITHOUT ROWID`);
-    this.sql.exec(`CREATE INDEX ${lt}_b ON ${lt} (b, a)`);
+    createPhysicalTable(this.sql, lt);
     const inverseId = newFieldId();
     const last = this.one<{ o: string | null }>("SELECT max(ord) o FROM _fields WHERE table_id = ?", linkedTableId)?.o ?? null;
     const invName = this.uniqueFieldName(linkedTableId, this.table(tableId).name);
@@ -2171,9 +2184,7 @@ export class BaseStore {
       if (have.has(id) || !isSafeId(id)) continue;
       const f = this.field(id);
       const kt = keyTableOf(id);
-      this.sql.exec(`CREATE TABLE ${kt} (v TEXT NOT NULL, id INTEGER NOT NULL)`);
-      this.sql.exec(`CREATE INDEX ${kt}_v ON ${kt} (v, id)`);
-      this.sql.exec(`CREATE INDEX ${kt}_id ON ${kt} (id)`);
+      createPhysicalTable(this.sql, kt);
       this.sql.exec("INSERT INTO _keys (field_id, ready) VALUES (?, 0)", id);
       this.enqueueJob("keys", `Indexing ${f.name}`, { tableId: f.tableId, fieldId: id, cursor: 0 }, this.rowCount(f.tableId));
       changed = true;

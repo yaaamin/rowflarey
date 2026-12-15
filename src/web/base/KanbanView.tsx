@@ -3,7 +3,8 @@ import { Combobox } from "../Combobox";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Field, View } from "../../shared/types";
 import { COLORS } from "../../shared/types";
-import { toastError } from "../toast";
+import { toast, toastError } from "../toast";
+import { usePreference } from "../preferences";
 import { Button, Empty, Icon, Menu, Spinner, type MenuItem } from "../ui";
 import { type BaseClient, useRecords } from "./client";
 import { CardSettings, RecordCard, cardFields, coverField } from "./cards";
@@ -26,6 +27,7 @@ export default function KanbanView({ client, view: viewProp, search, onExpand }:
   const view = client.view(viewProp.id) ?? viewProp;
   const tableId = view.tableId;
   const st = client.viewState(view.id);
+  const [titles] = useBoardTitles(client, view);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -45,7 +47,7 @@ export default function KanbanView({ client, view: viewProp, search, onExpand }:
   );
 
   return (
-    <div className="kb">
+    <div className="kb" data-titles={titles}>
       <div className="kb-toolbar">
         <div className="kb-toolbar-info muted small">
           {valid && (
@@ -115,10 +117,19 @@ function GroupSetup({ client, view }: { client: BaseClient; view: View }) {
   );
 }
 
+function useBoardTitles(client: BaseClient, view: View) {
+  return usePreference(`${client.info.me.id}:${client.baseId}:${view.id}:boardTitles`, "short");
+}
+
 function BoardSettings({ client, view, anchor, onClose }: { client: BaseClient; view: View; anchor: HTMLElement; onClose: () => void }) {
+  const [titles, setTitles] = useBoardTitles(client, view);
   const selects = client.orderedFields(view).filter(f => f.type === "singleSelect");
   return (
     <CardSettings client={client} view={view} anchor={anchor} onClose={onClose} exclude={view.config.groupFieldId ? [view.config.groupFieldId] : []}>
+      <label className="toggle-row">
+        <input type="checkbox" checked={titles === "full"} onChange={e => setTitles(e.target.checked ? "full" : "short")} />
+        Show full titles on this device
+      </label>
       <label className="field-label">Group by</label>
       <Combobox className="input" disabled={!client.writable} value={view.config.groupFieldId ?? ""} onValueChange={value => client.updateViewConfig(view.id, { groupFieldId: value || undefined })} options={[{ value: "", label: "None" }, ...(selects.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
     </CardSettings>
@@ -180,7 +191,13 @@ function Board({ client, view, groupField, onExpand }: { client: BaseClient; vie
     const colIds = columns.find(c => c.key === col)?.ids ?? [];
     const before = colIds.slice(0, index).filter(x => x !== id);
     const after = colIds.slice(index).filter(x => x !== id);
-    if (groupOf(id) !== col) client.updateCells(tableId, [{ id, cells: { [groupField.id]: col === NONE ? null : col } }], { label: "Move card" });
+    if (groupOf(id) !== col) {
+      const target = choices.find(c => c.id === col);
+      void client.updateCells(tableId, [{ id, cells: { [groupField.id]: col === NONE ? null : col } }], {
+        label: "Move card",
+        onChanged: () => toast(target ? `${groupField.name} changed to ${target.name}` : `${groupField.name} cleared`),
+      });
+    }
     if (sorted) return;
     const from = ids.indexOf(id);
     const rest = ids.filter(x => x !== id);
@@ -243,7 +260,7 @@ function Board({ client, view, groupField, onExpand }: { client: BaseClient; vie
     }
     items.push("sep");
     const targets = [{ key: NONE, name: "Uncategorized" }, ...choices.map(c => ({ key: c.id, name: c.name }))].filter(c => c.key !== cur);
-    for (const c of targets) items.push({ label: `Move to ${c.name}`, icon: "kanban", onClick: () => moveCard(id, c.key, columns.find(x => x.key === c.key)?.ids.length ?? 0) });
+    for (const c of targets) items.push({ label: c.key === NONE ? `Clear ${groupField.name}` : `Set ${groupField.name} to ${c.name}`, icon: "kanban", onClick: () => moveCard(id, c.key, columns.find(x => x.key === c.key)?.ids.length ?? 0) });
     return items;
   };
 

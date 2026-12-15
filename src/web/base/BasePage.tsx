@@ -7,6 +7,7 @@ import GridView, { type GridHandlers } from "./GridView";
 import FieldDialog from "./FieldDialog";
 import RecordModal from "./RecordModal";
 import { ImportAirtable, ImportCsv } from "./Imports";
+import { productName } from "../../shared/product";
 import { Avatar, Button, Icon, Logo, Menu, Spinner, type MenuItem } from "../ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useWorkspaceUrl } from "./useWorkspaceUrl";
@@ -41,11 +42,12 @@ export default function BasePage({ baseId, tableId, viewId, dashboardId, automat
         if (cancelled) return x.close();
         c = x;
         setClient(x);
-        document.title = `${x.info.base.name} - Rowflare`;
+        document.title = `${x.info.base.name} | ${productName}`;
       })
       .catch(e => { if (!cancelled) setError({ status: e.status, message: e.message }); });
     return () => {
       cancelled = true;
+      document.title = productName;
       c?.close();
     };
   }, [baseId]);
@@ -95,7 +97,10 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
   const scope = `${client.info.me.id}:${client.baseId}`;
   const [favorites, saveFavorites] = usePreference(`${scope}:favorites`, "");
   const starred = new Set(favorites.split(",").filter(Boolean));
-  const orderedViews = [...views].sort((a, b) => Number(starred.has(b.id)) - Number(starred.has(a.id)));
+  const [viewQuery, setViewQuery] = useState("");
+  const viewSearch = useRef<HTMLInputElement>(null);
+  useEffect(() => setViewQuery(""), [table?.id]);
+  const orderedViews = views.filter(v => v.name.toLowerCase().includes(viewQuery.trim().toLowerCase())).sort((a, b) => Number(starred.has(b.id)) - Number(starred.has(a.id)));
   const [desktopSidebar, saveSidebar] = usePreference(`${scope}:sidebar`, "open");
   const narrow = useMedia("(max-width: 900px)");
   const [mobileSidebar, setMobileSidebar] = useState(false);
@@ -419,11 +424,20 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           {table && (
             <>
             <div className="view-sidebar-slot" data-open={sidebar} aria-hidden="true" />
-            <aside ref={sidebarRef} id="view-sidebar" className="view-sidebar" aria-label="Views" onKeyDown={e => { if (e.key === "Escape" && !menu) { setSidebar(false); sidebarToggleRef.current?.focus(); } }} aria-hidden={!sidebar} {...(!sidebar ? { inert: "" } : {})}>
+            <aside ref={sidebarRef} id="view-sidebar" className="view-sidebar" aria-label="Views" onKeyDown={e => { if (e.key === "Escape" && !menu) {
+                e.preventDefault();
+                if (viewQuery) { setViewQuery(""); viewSearch.current?.focus(); }
+                else { setSidebar(false); sidebarToggleRef.current?.focus(); }
+              } }} aria-hidden={!sidebar} {...(!sidebar ? { inert: "" } : {})}>
               <div className="sidebar-title">Views</div>
+              <input ref={viewSearch} className="input view-search" type="search" aria-label="Find a view" placeholder="Find a view" value={viewQuery} onChange={e => setViewQuery(e.target.value)} />
+              {!orderedViews.length && viewQuery && <div className="view-search-empty">
+                <span role="status">No matching views</span>
+                <button className="btn btn-sm" onClick={() => { setViewQuery(""); viewSearch.current?.focus(); }}>Clear search</button>
+              </div>}
               {orderedViews.map(v => (
                 <div key={v.id} className={"view-item" + (v.id === view?.id ? " active" : "")}>
-                  <button className="view-link" aria-current={view?.id === v.id ? "page" : undefined} onClick={() => { go(v.tableId, v.id); if (window.innerWidth <= 900) setSidebar(false); }}>
+                  <button className="view-link" aria-current={view?.id === v.id ? "page" : undefined} onClick={() => { setViewQuery(""); go(v.tableId, v.id); if (window.innerWidth <= 900) setSidebar(false); }}>
                     <Icon name={VIEW_ICONS[v.type]} size={15} /> <span>{v.name}</span>{starred.has(v.id) && <span role="img" aria-label="Favorite">★</span>}
                   </button>
                   <button className="icon-btn view-menu" onClick={e => viewMenu(e.currentTarget, v)} aria-label={`Options for ${v.name}`}><Icon name="dots" size={14} /></button>

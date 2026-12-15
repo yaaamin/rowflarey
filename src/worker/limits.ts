@@ -37,8 +37,8 @@ export async function recountStorage(env: Env, now: number, batch = 200, afterCo
       done.add(ws.id);
       try {
         await recountWorkspace(env, ws, now, afterCount);
-      } catch (e) {
-        console.error("storage recount failed", ws.id, e);
+      } catch {
+        console.error("storage recount failed");
         // Counted as tried, so this workspace goes to the back of the queue instead of blocking it.
         await env.DB.prepare("INSERT INTO workspace_storage (workspace_id, counted_at) VALUES (?, ?) ON CONFLICT(workspace_id) DO UPDATE SET counted_at = excluded.counted_at")
           .bind(ws.id, now)

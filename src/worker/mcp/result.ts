@@ -24,7 +24,7 @@ export function guard<A>(fn: (args: A) => Promise<Record<string, unknown>>): (ar
       return ok(await fn(args));
     } catch (e) {
       if (e instanceof HttpError) return fail(e.message);
-      console.error(e);
+      console.error("MCP tool failed");
       return fail("Internal error");
     }
   };

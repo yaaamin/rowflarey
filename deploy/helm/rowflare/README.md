@@ -1,19 +1,15 @@
-# Rowflare Helm chart
+# Rowflarey candidate chart
 
-[Rowflare](https://rowflare.com) is an open-source Airtable alternative (AGPL-3.0). This chart runs the official `rowflare/rowflare` image (amd64 and arm64) with a persistent volume for `/data`, where every base, the accounts database and attachments are stored.
+This independent chart retains the original resource names and `rowflare` values key for upgrade compatibility. The publication workflow pins the image digest in the packaged chart. Before publication, load a local candidate image into a disposable cluster.
 
 ## Install
 
 ```sh
-helm repo add rowflare https://rowflare-oss.github.io/rowflare
-helm repo update
-helm install rowflare rowflare/rowflare \
+docker build -t rowflarey:local .
+kind load docker-image rowflarey:local
+helm install rowflare ./deploy/helm/rowflare \
   --namespace rowflare --create-namespace \
-  --set rowflare.appUrl=https://rowflare.example.com \
-  --set ingress.enabled=true \
-  --set ingress.hosts[0].host=rowflare.example.com \
-  --set ingress.hosts[0].paths[0].path=/ \
-  --set ingress.hosts[0].paths[0].pathType=Prefix
+  --set image.repository=rowflarey,image.tag=local,image.pullPolicy=Never
 ```
 
 For a fresh instance, provision a Kubernetes Secret in the same namespace with an `INSTANCE_SETUP_CODE` key (use a private value from `openssl rand -hex 32`). Reference it using a values file:
@@ -37,9 +33,9 @@ Apply that values file on install or upgrade. Once the pod has the secret, open 
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `image.repository` | `docker.io/rowflare/rowflare` | Image |
+| `image.repository` | `ghcr.io/yaaamin/rowflarey` | Image |
 | `image.tag` | chart `appVersion` | Image tag |
-| `image.digest` | digest of 0.1.0 | Pins the image; set to `""` to use the tag only |
+| `image.digest` | Empty in source | Pins the image index in a published package |
 | `rowflare.appUrl` | `""` | Public URL, used for absolute links such as invites |
 | `rowflare.mode` | `selfhost` | `cloud` retains a legacy system-email quota; registration is configured in the app |
 | `rowflare.secretKey` | `""` (generated) | Key that encrypts saved credentials |
@@ -53,7 +49,7 @@ Apply that values file on install or upgrade. Once the pod has the secret, open 
 | `ingress.*` | disabled | Standard Ingress settings |
 | `resources` | 100m CPU, 256Mi to 1Gi memory | Requests and limits |
 
-All settings Rowflare reads are listed in [docs/self-hosting.md](https://github.com/rowflare-oss/rowflare/blob/main/docs/self-hosting.md).
+All settings Rowflare reads are listed in [docs/self-hosting.md](https://github.com/yaaamin/rowflarey/blob/main/docs/self-hosting.md).
 
 ## Backups
 

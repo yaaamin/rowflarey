@@ -6,6 +6,7 @@ import { requireWorkspace } from "./modules/workspaces/access";
 import type { Env } from "./env";
 import { LIMITS, type AutomationOp, type MailProvider } from "../shared/automations";
 import { encryptSecret } from "./secrets";
+import { productName } from "../shared/product";
 import { sendWorkspaceMail } from "./auto/mail";
 
 export const automationRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -178,7 +179,7 @@ automationRoutes.post("/workspaces/:ws/mail/test", async c => {
   const to = String(b.to ?? u.email).trim();
   if (!EMAIL_RE.test(to)) throw new HttpError(400, "Enter a valid address");
   try {
-    await sendWorkspaceMail({ env: c.env }, ws, b.provider, { to: [to], cc: [], subject: "Rowflare test email", body: "Email sending works. Automations in this workspace can now send email.", format: "text" }, 15_000);
+    await sendWorkspaceMail({ env: c.env }, ws, b.provider, { to: [to], cc: [], subject: `${productName} test email`, body: "Email sending works. Automations in this workspace can now send email.", format: "text" }, 15_000);
   } catch (e) {
     throw new HttpError(400, e instanceof Error ? e.message : String(e));
   }

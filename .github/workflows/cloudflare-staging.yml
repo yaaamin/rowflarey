@@ -1,0 +1,82 @@
+name: Cloudflare candidate rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: Supply the setup code for an unclaimed staging instance
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-staging
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    if: github.repository == 'yaaamin/rowflarey' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    environment: cloudflare-staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
+        env:
+          VITE_SOURCE_URL: https://github.com/${{ github.repository }}/tree/${{ github.sha }}
+      - name: Verify isolated bindings and deploy the staging Worker
+        id: deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.STAGING_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_API_TOKEN }}
+          DATABASE_ID: ${{ vars.STAGING_D1_ID }}
+          BOOTSTRAP: ${{ inputs.bootstrap }}
+          SETUP_CODE: ${{ inputs.bootstrap && secrets.STAGING_SETUP_CODE || '' }}
+        run: |
+          set -euo pipefail
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
+          [[ "$DATABASE_ID" =~ ^[a-f0-9-]{36}$ ]]
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          cf() { curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$1"; }
+          cf "d1/database/$DATABASE_ID" | jq -e '.success and .result.name == "rowflarey-staging"' >/dev/null
+          cf r2/buckets/rowflarey-staging-files | jq -e '.success and .result.name == "rowflarey-staging-files"' >/dev/null
+          subdomain=$(cf workers/subdomain | jq -er '.result.subdomain')
+          [[ "$subdomain" =~ ^[a-z0-9-]+$ ]]
+          echo "origin=https://rowflarey-staging.$subdomain.workers.dev" >> "$GITHUB_OUTPUT"
+          # Copy only runtime definitions. Never inherit deployment targets or routes.
+          grep -vE '^[[:space:]]*//' wrangler.jsonc | jq --arg db "$DATABASE_ID" '{
+            main,compatibility_date,compatibility_flags,rules,assets,durable_objects,migrations,triggers,
+            name:"rowflarey-staging", workers_dev:true, preview_urls:false,
+            vars:{OPERATION_LOGS:"true"}, observability:{enabled:true,logs:{enabled:true,invocation_logs:false}},
+            d1_databases:[{binding:"DB",database_name:"rowflarey-staging",database_id:$db,migrations_dir:"migrations"}],
+            r2_buckets:[{binding:"FILES",bucket_name:"rowflarey-staging-files"}]
+          }' > wrangler.staging.json
+          echo "$GITHUB_SHA" > dist/client/candidate-revision.txt
+          extra=()
+          if [[ "$BOOTSTRAP" == true ]]; then
+            [[ ${#SETUP_CODE} -ge 32 ]]
+            umask 077
+            secretfile=$(mktemp "$RUNNER_TEMP/bootstrap-XXXXXX.json")
+            trap 'rm -f "$secretfile"' EXIT
+            jq -n '{INSTANCE_SETUP_CODE:env.SETUP_CODE}' > "$secretfile"
+            extra+=(--secrets-file "$secretfile")
+          fi
+          bunx wrangler deploy --config wrangler.staging.json "${extra[@]}"
+      - name: Exercise setup, queries, record edits and attachments
+        env:
+          STAGING_ORIGIN: ${{ steps.deploy.outputs.origin }}
+          STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD }}
+          STAGING_SETUP_CODE: ${{ inputs.bootstrap && secrets.STAGING_SETUP_CODE || '' }}
+        run: node scripts/staging-smoke.mjs >> "$GITHUB_STEP_SUMMARY"

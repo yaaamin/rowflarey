@@ -1,7 +1,7 @@
 import { Combobox } from "../Combobox";
 // View toolbar: hide fields, filter, sort, row height, search, export.
 import { useEffect, useRef, useState } from "react";
-import type { FilterSpec, GroupLevel, SortSpec, View } from "../../shared/types";
+import { isDateField, isNumberField, type FilterSpec, type GroupLevel, type SortSpec, type View } from "../../shared/types";
 import { type BaseClient, useChannel } from "./client";
 import { del, get, post } from "../api";
 import { toast, toastError } from "../toast";
@@ -31,7 +31,9 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
   };
   const showGridTools = view.type !== "form";
   return (
+    <>
     <div className="toolbar">
+      <strong className="toolbar-view" title={view.name}>{view.name}</strong>
       {showGridTools && (
         <>
           {onAddRecord && client.writable && <Button small variant="primary" icon="plus" onClick={onAddRecord}>Record</Button>}
@@ -61,7 +63,7 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
           </a>
         </>
       )}
-      {open?.kind === "hide" && <HidePanel client={client} view={view} anchor={open.anchor} onClose={() => setOpen(null)} />}
+      {open?.kind === "hide" && <HidePanel key={JSON.stringify(view.config.hidden)} client={client} view={view} anchor={open.anchor} onClose={() => setOpen(null)} />}
       {open?.kind === "filter" && <FilterPanel client={client} view={view} anchor={open.anchor} onClose={() => setOpen(null)} />}
       {open?.kind === "sort" && <SortPanel client={client} view={view} anchor={open.anchor} onClose={() => setOpen(null)} />}
       {open?.kind === "share" && <SharePanel client={client} view={view} anchor={open.anchor} onClose={() => setOpen(null)} />}
@@ -76,6 +78,15 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
         </Popover>
       )}
     </div>
+    {view.type === "grid" && st?.grid && !st.loading && !st.error && !st.countPending && count === 0 && (
+      <div className="row grid-recovery">
+        <span role="status">{search ? "No records match your search." : filters ? "No records match these filters." : "No records yet."}</span>
+        {search ? <Button small onClick={() => setSearch("")}>Clear search</Button>
+          : filters ? <Button small onClick={toggle("filter")}>Review filters</Button>
+          : client.writable && onAddRecord && <Button small onClick={onAddRecord}>Add record</Button>} 
+      </div>
+    )}
+    </>
   );
 }
 
@@ -83,9 +94,10 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
 function SharePanel({ client, view, anchor, onClose }: { client: BaseClient; view: View; anchor: HTMLElement; onClose: () => void }) {
   const [url, setUrl] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const path = `/api/bases/${client.baseId}/views/${view.id}/share`;
   useEffect(() => {
-    get<{ url: string | null }>(path).then(r => setUrl(r.url), e => (toastError(e), setUrl(null)));
+    get<{ url: string | null }>(path).then(r => setUrl(r.url), () => setFailed(true));
   }, [path]);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -106,8 +118,8 @@ function SharePanel({ client, view, anchor, onClose }: { client: BaseClient; vie
     });
   };
   return (
-    <Popover anchor={anchor} onClose={onClose} width={360} align="end">
-      <div className="share-panel">
+    <Popover anchor={anchor} onClose={onClose} width={420} align="end">
+      {failed ? <div role="alert">Could not check public link status. Reopen this panel to try again.</div> : <div className="share-panel">
         <div className="share-panel-title">Read-only link</div>
         <div className="muted small">
           {client.info.restricted ? "Public links are paused while this base is restricted." : url ? "Anyone with this link can see this view's records and visible fields, without an account. They cannot edit anything." : "Create a link so anyone can see this view without an account. Hidden fields and filtered-out records stay private."}
@@ -117,9 +129,9 @@ function SharePanel({ client, view, anchor, onClose }: { client: BaseClient; vie
         ) : url ? (
           <>
             <input className="input" readOnly value={url} onFocus={e => e.currentTarget.select()} aria-label="View link" />
-            <div className="row">
+            <div className="row" style={{ flexWrap: "wrap" }}>
               <Button small icon="copy" onClick={() => { copyText(url); toast("Link copied"); }}>Copy</Button>
-              <Button small icon="expand" onClick={() => window.open(url, "_blank", "noopener")}>Open</Button>
+              <Button small icon="expand" onClick={() => window.open(url, "_blank", "noopener")}>Open public view</Button>
               <div className="grow" />
               {client.canEditSchema && <Button small variant="danger" disabled={busy} onClick={disable}>Disable link</Button>}
             </div>
@@ -129,7 +141,7 @@ function SharePanel({ client, view, anchor, onClose }: { client: BaseClient; vie
         ) : (
           !client.info.restricted && <div className="muted small">Creator access is required to create a link.</div>
         )}
-      </div>
+      </div>}
     </Popover>
   );
 }
@@ -162,13 +174,13 @@ function SearchBox({ value, onChange }: { value: string; onChange: (s: string) =
 
 function HidePanel({ client, view, anchor, onClose }: { client: BaseClient; view: View; anchor: HTMLElement; onClose: () => void }) {
   const primary = client.table(view.tableId)?.primaryFieldId;
-  const hidden = new Set(view.config.hidden ?? []);
+  const [draft, set] = useState(view.config.hidden ?? []);
+  const hidden = new Set(draft);
   const [q, setQ] = useState("");
   const list = client.orderedFields(view).filter(f => f.id !== primary && f.name.toLowerCase().includes(q.toLowerCase()));
-  const set = (ids: string[]) => client.updateViewConfig(view.id, { hidden: ids }, 200);
   return (
-    <Popover anchor={anchor} onClose={onClose} width={300}>
-      <input className="input" placeholder="Find a field" value={q} onChange={e => setQ(e.target.value)} autoFocus />
+    <Popover anchor={anchor} onClose={onClose} width={360}>
+      <input className="input" aria-label="Find a field" placeholder="Find a field" value={q} onChange={e => setQ(e.target.value)} autoFocus />
       <div className="toggle-list">
         {list.map(f => (
           <label key={f.id} className="toggle-row">
@@ -182,8 +194,32 @@ function HidePanel({ client, view, anchor, onClose }: { client: BaseClient; view
         <Button small variant="ghost" onClick={() => set(client.fields(view.tableId).filter(f => f.id !== primary).map(f => f.id))}>Hide all</Button>
         <Button small variant="ghost" onClick={() => set([])}>Show all</Button>
       </div>
+      <VisibilityActions client={client} view={view} hidden={hidden} onClose={onClose} />
     </Popover>
   );
+}
+
+export function VisibilityActions({ client, view, hidden, onClose }: { client: BaseClient; view: View; hidden: Set<string>; onClose: () => void }) {
+  const [link, setLink] = useState<"checking" | "unknown" | "active" | "none">("checking");
+  const shared = client.canEditSchema;
+  const exposed = client.fields(view.tableId).filter(f => f.type !== "button" && view.config.hidden?.includes(f.id) && !hidden.has(f.id));
+  const checkLink = shared && exposed.length > 0;
+  useEffect(() => {
+    if (!checkLink) { setLink("checking"); return; }
+    let live = true;
+    get<{ url: string | null }>(`/api/bases/${client.baseId}/views/${view.id}/share`).then(
+      result => { if (live) setLink(result.url ? "active" : "none"); },
+      () => { if (live) setLink("unknown"); },
+    );
+    return () => { live = false; };
+  }, [client.baseId, view.id, checkLink]);
+  const waiting = checkLink && link === "checking";
+  return <>
+      {shared && exposed.length > 0 && link !== "none" && <p className="visibility-notice" role="status">
+        {waiting ? "Checking public link..." : <>{link === "active" ? "Anyone with the link will also see" : "Could not check link status. An existing public link could reveal"}: {exposed.map(f => f.name).join(", ")}.</>}
+      </p>}
+      <ViewActions shared={shared} disabled={waiting} cancel={onClose} apply={() => { client.updateViewConfig(view.id, { hidden: [...hidden] }); onClose(); }} />
+  </>;
 }
 
 function FilterPanel({ client, view, anchor, onClose }: { client: BaseClient; view: View; anchor: HTMLElement; onClose: () => void }) {
@@ -199,30 +235,50 @@ function FilterPanel({ client, view, anchor, onClose }: { client: BaseClient; vi
 
 function SortPanel({ client, view, anchor, onClose }: { client: BaseClient; view: View; anchor: HTMLElement; onClose: () => void }) {
   const fields = client.fields(view.tableId).filter(f => f.type !== "pathLookup");
-  const [sorts, set] = useState<SortSpec[]>(view.config.sorts ?? []);
+  const [sorts, set] = useState(() => (view.config.sorts ?? []).map((spec, key) => ({ ...spec, key })));
+  const nextKey = useRef(sorts.length);
+  const move = (i: number, delta: number) => {
+    const next = [...sorts];
+    const target = i + delta;
+    if (!next[target]) return;
+    [next[i], next[target]] = [next[target]!, next[i]!];
+    set(next);
+  };
   return (
     <Popover anchor={anchor} onClose={onClose} width={420}>
       {sorts.length === 0 && <p className="muted small" style={{ margin: "4px 4px 10px" }}>Records are in manual order. Drag rows in the grid to reorder.</p>}
-      {sorts.map((s, i) => (
-        <div key={i} className="filter-row">
-          <Combobox aria-label={`Sort ${i + 1} field`} className="input" value={s.fieldId} onValueChange={value => set(sorts.map((x, j) => (j === i ? { ...x, fieldId: value } : x)))} options={[...(fields.map(f => ({ value: f.id, label: String((f.name) ?? "") })) ?? [])]} />
-          <Combobox aria-label={`Sort ${i + 1} direction`} className="input" value={s.dir} onValueChange={value => set(sorts.map((x, j) => (j === i ? { ...x, dir: value as "asc" | "desc" } : x)))} options={[{ value: "asc", label: "First to last" }, { value: "desc", label: "Last to first" }]} />
-          <button className="icon-btn" onClick={() => set(sorts.filter((_, j) => j !== i))} aria-label="Remove sort"><Icon name="x" size={14} /></button>
-        </div>
-      ))}
+      {sorts.map((s, i) => {
+        const field = fields.find(f => f.id === s.fieldId);
+        const name = field?.name ?? `rule ${i + 1}`;
+        const labels = field && isDateField(field) ? ["Earliest first", "Latest first"]
+          : field && isNumberField(field) ? ["Lowest first", "Highest first"] : ["First to last", "Last to first"];
+        const update = (patch: Partial<SortSpec>) => set(sorts.map(row => row.key === s.key ? { ...row, ...patch } : row));
+        return <div key={s.key} className="sort-rule">
+          <div className="row">
+            <strong className="grow small">{i ? "Then by" : "Sort by"}</strong>
+            <Button small variant="ghost" aria-disabled={!i} aria-label={`Move ${name} up`} onClick={() => move(i, -1)}>Move up</Button>
+            <Button small variant="ghost" aria-disabled={i === sorts.length - 1} aria-label={`Move ${name} down`} onClick={() => move(i, 1)}>Move down</Button>
+            <button className="icon-btn" onClick={() => set(sorts.filter(row => row.key !== s.key))} aria-label={`Remove sort for ${name}`}><Icon name="x" size={14} /></button>
+          </div>
+          <div className="sort-inputs">
+            <Combobox aria-label={`Sort ${i + 1} field`} className="input" value={s.fieldId} onValueChange={fieldId => update({ fieldId })} options={fields.filter(f => !sorts.some(row => row.key !== s.key && row.fieldId === f.id)).map(f => ({ value: f.id, label: f.name }))} />
+            <Combobox aria-label={`Sort ${i + 1} direction`} className="input" value={s.dir} onValueChange={value => update({ dir: value as SortSpec["dir"] })} options={[{ value: "asc", label: labels[0]! }, { value: "desc", label: labels[1]! }]} />
+          </div>
+        </div>;
+      })}
       <Button small variant="ghost" icon="plus" onClick={() => {
-        const unused = fields.find(f => !sorts.some(s => s.fieldId === f.id)) ?? fields[0];
-        set([...sorts, { fieldId: unused.id, dir: "asc" }]);
-      }} disabled={!fields.length}>Add sort</Button>
-      <ViewActions shared={client.canEditSchema} apply={() => { client.updateViewConfig(view.id, { sorts }); onClose(); }} cancel={onClose} />
+        const unused = fields.find(f => !sorts.some(s => s.fieldId === f.id));
+        if (unused) set([...sorts, { key: nextKey.current++, fieldId: unused.id, dir: "asc" }]);
+      }} disabled={fields.every(f => sorts.some(s => s.fieldId === f.id))}>Add sort</Button>
+      <ViewActions shared={client.canEditSchema} apply={() => { client.updateViewConfig(view.id, { sorts: sorts.map(({ fieldId, dir }) => ({ fieldId, dir })) }); onClose(); }} cancel={onClose} />
     </Popover>
   );
 }
 
-function ViewActions({ shared, apply, cancel }: { shared: boolean; apply: () => void; cancel: () => void }) {
+function ViewActions({ shared, apply, cancel, disabled }: { shared: boolean; disabled?: boolean; apply: () => void; cancel: () => void }) {
   return <div className="row view-actions">
     <Button small onClick={cancel}>Cancel</Button>
-    <Button small variant="primary" onClick={apply}>{shared ? "Save to shared view" : "Apply for this session"}</Button>
+    <Button small variant="primary" disabled={disabled} onClick={apply}>{shared ? "Save to shared view" : "Apply for this session"}</Button>
   </div>;
 }
 

@@ -4,7 +4,7 @@ import { COMPUTED_TYPES } from "../../shared/types";
 import { post } from "../api";
 import { toast, toastError } from "../toast";
 import { BaseClient, useChannel } from "./client";
-import { gridLayout } from "./gridGroups";
+import { gridLayout, summaryText } from "./gridGroups";
 import type { GridWindows } from "./gridWindows";
 import GlideGrid from "./GlideGrid";
 import { RecordList } from "./RecordList";
@@ -55,6 +55,12 @@ export default function GridView(props: GridProps) {
   const list = preferList && !excluded;
   const writable = client.visibleFields(view).filter(f => !COMPUTED_TYPES.has(f.type) && f.type !== "button");
   const field = writable.find(f => f.id === fieldId);
+  const totals = !state?.loading && !state?.error ? state?.summaries?.get("[]") : undefined;
+  const summaries = totals ? client.visibleFields(view).flatMap(f => {
+    const fn = view.config.summaries?.[f.id];
+    if (!fn || !(f.id in totals)) return [];
+    return <span key={f.id}>{f.name}: {summaryText(f, fn, totals[f.id]) || "No value"}</span>;
+  }) : [];
   useEffect(() => { void client.queryView(view.id, search); }, [client, view.id, search]);
   useEffect(() => { select(undefined); }, [grid, search]);
 
@@ -108,5 +114,8 @@ export default function GridView(props: GridProps) {
       </>}
     </div>
     {list ? <RecordList key={search} client={client} view={view} onOpen={handlers.onExpand} /> : <GlideGrid {...props} layout={layout} collapsed={collapsed} setCollapsed={setCollapsed} jump={jump} excluded={excluded} toggleExcluded={toggleExcluded} />}
+    {summaries.length > 0 && <footer className="grid-summaries" aria-label="View summaries" tabIndex={0}>
+      <strong>All matching records</strong>{summaries}
+    </footer>}
   </>;
 }

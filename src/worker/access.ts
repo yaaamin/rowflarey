@@ -16,7 +16,7 @@ export type BaseStub = {
     : never;
 } & { fetch(req: Request): Promise<Response> };
 
-export type Vars = { user: User | null; via: "session" | "token" | null; sessionId?: string; tokenId?: string; service?: boolean; policy?: TokenPolicy };
+export type Vars = { requestId: string; user: User | null; via: "session" | "token" | null; sessionId?: string; tokenId?: string; service?: boolean; policy?: TokenPolicy };
 export type AppContext = Context<{ Bindings: Env; Variables: Vars }>;
 
 export type BasePermission = "read" | "write" | "schema" | "automation" | "share" | "admin";

@@ -1,6 +1,6 @@
 # Record comments, activity and notifications
 
-Status: Planned
+Status: In progress
 Phase: 11
 Blocked by: 04, 05, 06, 12
 
@@ -85,6 +85,14 @@ Round 2, accepted as recommended:
 - **Member removal:** `notifications` has foreign keys to `members(workspace_id, user_id)`, `bases(id)` and `workspaces(id)` with `ON DELETE CASCADE`. Comments stay with the saved author name.
 - **Recovery:** add `_comments` and `_activity` to `fixed` in `src/worker/recovery/base.ts` and raise the archive `storageVersion` to 3. Add `notification_settings`, but not `notifications`, to the D1 `columns` in `src/worker/recovery/control-plane.ts`.
 
+Round 3, accepted as recommended. All decisions are now settled:
+
+- **Threads:** replies are one level deep. A reply to a reply joins the same thread, and the reply box pre-fills an @mention of the person being answered.
+- **Read state:** opening a record marks that record's notifications read. Clicking a notification opens the record.
+- **Notification retention:** read notifications are deleted after 30 days and unread ones after 90 days, by the scheduled maintenance job.
+- **Create entries:** activity shows only "Created by <name>", without the starting values.
+- **Comment counts:** shown only on the Comments tab in the first version. Grid, card and list markers are a follow-up.
+
 ## Implementation steps
 
 1. Storage version 3 and the activity write path in `history.ts` and `store.ts`, with tests for each mutation kind, undo, bulk jobs, restore and retention.
@@ -93,6 +101,20 @@ Round 2, accepted as recommended:
 4. The record dialog side panel, the comments UI and the activity UI.
 5. The notification bell, popover and settings.
 6. Docs: `security-model.md` (comments, retention, mail contents), `api.md`, and a roadmap row for issue 16.
+
+## Implementation evidence
+
+Step 1 (activity storage and write path) is implemented. Nothing has been run yet.
+
+- `src/worker/base/history.ts` adds storage version 3 (`STORAGE_VERSION`), which creates `_comments` and `_activity` with their indexes. Existing bases upgrade on their next start.
+- `src/worker/base/activity.ts` contains the source labels, bounded value summaries, field-change filtering, paged listing, 90-day expiry and table cleanup.
+- `src/worker/base/store.ts`:
+  - `flush` writes one entry per record a write with an actor changed: create, restore, update with field changes, or delete. It uses the same change sequence. Maintenance writes have no actor and are not logged.
+  - `withActivitySource` labels writes. `deleteTable` drops the table's comments and activity.
+  - `storageScan` (hourly) expires old activity, and comments of records whose 30-day restore window has closed.
+- `src/worker/base-do.ts` accepts an optional `reason: "undo"` on row ops. `src/worker/base/jobs.ts` labels bulk jobs. `src/web/base/client.ts` sends `reason: "undo"` for undone edits and undone creates.
+- Recovery: `_comments` and `_activity` are added to `fixed`. The archive and command-line manifests now require storage version 3. `docs/recovery.md` and `docs/deployment-profiles.md` are updated. Archives from storage version 2 restore only with the release that captured them.
+- Tests: `test/worker/activity.test.ts` is new. `test/worker/revisions.test.ts` now expects storage version 3.
 
 ## User checks
 

@@ -25,6 +25,7 @@ import { filterSql, foldSql, foldText, orderTerms, seekSql, type OrderTerm, rang
 import type { ButtonInfo } from "../../shared/automations";
 import { Aggregator, OTHER_KEY, validateAggregate, type AggregateInput, type AggregateResult, type GroupKey } from "./aggregate";
 import type { LimitInfo } from "../hosting";
+import { activitySource, fieldChanges, RecordActivity, type ActivitySource } from "./activity";
 import { AI_LIMITS, aiDeps, aiFieldProblem, isAiOutputType, normalizeAi, promptRefIds, type AiCellState } from "../../shared/ai";
 
 export interface Actor {
@@ -138,6 +139,8 @@ interface RowRec {
   isNew?: boolean;
   dirty?: boolean;
   touched?: boolean;
+  /** A deleted record brought back from _deleted. */
+  restored?: boolean;
   orig?: { data: string; createdAt: number; updatedAt: number };
 }
 
@@ -225,6 +228,7 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 export class BaseStore {
   readonly sql: SqlStorage;
   readonly history: RecordHistory;
+  readonly activity: RecordActivity;
   readonly queue: BaseJobs;
   private inBatch = false;
   private cache?: Cache;
@@ -243,12 +247,24 @@ export class BaseStore {
   recordLimit?: () => { limit: number; upgradeUrl?: string } | undefined;
   /** AI cell states of rows, set by the Durable Object; rows of tables with AI fields carry them. */
   rowStates?: (tableId: string, ids: number[]) => Map<number, Record<string, AiCellState>>;
-  private writeCtx: { chain: string[]; silent: boolean } = { chain: [], silent: false };
+  private writeCtx: { chain: string[]; silent: boolean; source?: ActivitySource } = { chain: [], silent: false };
 
   /** Writes made inside fn carry this automation chain; silent writes (test runs) fire no triggers. */
   withWriteContext<T>(c: { chain: string[]; silent?: boolean }, fn: () => T): T {
     const prev = this.writeCtx;
-    this.writeCtx = { chain: c.chain, silent: !!c.silent };
+    this.writeCtx = { chain: c.chain, silent: !!c.silent, source: prev.source };
+    try {
+      return fn();
+    } finally {
+      this.writeCtx = prev;
+    }
+  }
+
+  /** Writes made inside fn are labelled with this source in record activity. Labels only; never used for access. */
+  withActivitySource<T>(source: ActivitySource | undefined, fn: () => T): T {
+    if (!source) return fn();
+    const prev = this.writeCtx;
+    this.writeCtx = { ...prev, source };
     try {
       return fn();
     } finally {
@@ -270,6 +286,7 @@ export class BaseStore {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS _keys (field_id TEXT PRIMARY KEY, ready INTEGER NOT NULL)`);
     migrateHistory(storage);
     this.history = new RecordHistory(this.sql);
+    this.activity = new RecordActivity(this.sql);
     this.queue = new BaseJobs(this);
   }
 
@@ -1435,6 +1452,7 @@ export class BaseStore {
         r.updated_at = r.isNew ? r.updated_at : ts;
         r.updated_by = actor?.userId ?? r.updated_by;
       }
+      if (actor) this.noteActivity(tableId, r, tx.fields.get(k), seq, ts, actor, tx.noTriggers);
       this.history.save(t.phys, r, tx.fields.get(k), seq);
       r.dirty = false;
       const changed = (fieldSets.get(tableId) ?? fieldSets.set(tableId, new Set()).get(tableId)!);
@@ -1447,7 +1465,13 @@ export class BaseStore {
       byTable.set(tableId, list);
     }
     for (const [tableId, list] of byTable) out.changes.push({ tableId, rows: this.decorate(tableId, list.map(r => this.toRow(r, this.fieldsOf(tableId)))) });
-    for (const [tableId, ids] of tx.deleted) out.deleted.push({ tableId, ids });
+    for (const [tableId, ids] of tx.deleted) {
+      out.deleted.push({ tableId, ids });
+      if (actor) {
+        const source = activitySource(actor, this.writeCtx.source, tx.noTriggers);
+        for (const id of ids) this.activity.add(tableId, id, seq, ts, actor, source, "delete");
+      }
+    }
     // Kept off the wire: results are sent to clients as they are.
     Object.defineProperty(out, "fields", { value: Object.fromEntries([...fieldSets].map(([t, f]) => [t, [...f]])), enumerable: false });
     if (tx.schemaDirty) {
@@ -1460,6 +1484,19 @@ export class BaseStore {
     }
     this.maxOrdCache.clear();
     return out;
+  }
+
+  /** One activity entry per record a person, form, automation, AI or job wrote. Maintenance writes have no actor and none. */
+  private noteActivity(tableId: string, r: RowRec, fields: Set<string> | undefined, seq: number, at: number, actor: Actor, noTriggers: boolean) {
+    const source = activitySource(actor, this.writeCtx.source, noTriggers);
+    if (!r.orig) {
+      this.activity.add(tableId, r.id, seq, at, actor, source, r.restored ? "restore" : "create");
+      return;
+    }
+    // Imports record only that they created records.
+    if (source === "import" || !fields?.size) return;
+    const changes = fieldChanges(this.fieldMap(tableId), fields, JSON.parse(r.orig.data) as Cells, r.data as Cells);
+    if (changes) this.activity.add(tableId, r.id, seq, at, actor, source, "update", changes);
   }
 
   /** Rewrites the keys of a written row's matched columns that changed (all of them for a new row). */
@@ -1585,6 +1622,7 @@ export class BaseStore {
         created.push(id);
         const rec = tx.rows.get(this.key(tableId, id))!;
         rec.isNew = true;
+        rec.restored = input.id !== undefined;
         if (!input.cells) continue;
         if (input.id !== undefined) restored.push({ rec, cells: input.cells });
         else this.applyCells(tx, tableId, rec, input.cells, ctx);
@@ -1771,6 +1809,7 @@ export class BaseStore {
       this.sql.exec("DELETE FROM _fields WHERE table_id = ?", tableId);
       this.sql.exec("DELETE FROM _views WHERE table_id = ?", tableId);
       this.sql.exec("DELETE FROM _tables WHERE id = ?", tableId);
+      this.activity.dropTable(tableId);
       this.bumpVersion();
       this.syncKeys();
     });
@@ -1820,6 +1859,8 @@ export class BaseStore {
       bytes += known ? known.size : Math.min(Math.max(0, cellSize || 0), MAX_FILE_BYTES);
     }
     const sweep: string[] = [];
+    // Before protectedFiles drops expired deletions, so their comments can still be found.
+    this.activity.expire(now);
     const protectedFiles = this.history.protectedFiles(now);
     for (const f of files.values()) {
       if (referenced.has(f.key) || protectedFiles.has(f.key)) {

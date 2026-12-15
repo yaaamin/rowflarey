@@ -691,7 +691,7 @@ export class BaseClient {
         // Only advance the guard with the response to this undo or redo, never a live cache value.
         const apply = async (side: "before" | "after") => {
           const updates = edits.map(e => ({ id: e.id, cells: e[side], revision: e.revision }));
-          const result = await this.rowOp({ op: "update", tableId, updates });
+          const result = await this.rowOp({ op: "update", tableId, updates, ...(side === "before" ? { reason: "undo" as const } : {}) });
           const rows = new Map(result.changes.find(c => c.tableId === tableId)?.rows.map(r => [r.id, r] as const));
           for (const edit of edits) edit.revision = rows.get(edit.id)?.revision ?? edit.revision;
         };
@@ -711,7 +711,7 @@ export class BaseClient {
       this.insertIds(tableId, created.map(r => r.id), opts.afterId ?? null, opts.beforeId ?? null);
       if (opts.undo !== false && created.length) {
         const { remove, restore } = this.recordActions(tableId, created);
-        this.history.push({ label: "Create", undo: remove, redo: restore });
+        this.history.push({ label: "Create", undo: () => remove(true), redo: restore });
       }
       return created;
     } catch (e) {
@@ -746,8 +746,9 @@ export class BaseClient {
   private recordActions(tableId: string, records: Row[]) {
     const ids = records.map(r => r.id);
     const revisions = Object.fromEntries(records.map(r => [r.id, r.revision!]));
-    const remove = async () => {
-      await this.rowOp({ op: "delete", tableId, ids, revisions });
+    // Activity labels an undone create as an undo; restoring a deletion is labelled by the server.
+    const remove = async (undo = false) => {
+      await this.rowOp({ op: "delete", tableId, ids, revisions, ...(undo ? { reason: "undo" as const } : {}) });
     };
     const restore = async () => {
       const rows = ids.map(id => ({ id, restoreRevision: revisions[id] }));

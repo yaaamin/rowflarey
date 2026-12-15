@@ -29,7 +29,7 @@ Format 1 uses one D1 batch per snapshot and one write batch. It loads all rows i
 
 ## Base recovery drill
 
-`src/worker/recovery/base.ts` captures one SQLite-backed Durable Object at storage version 2. The internal functions require a `BaseStore` with the AI and automation tables initialized, as in `BaseDO`. They do not expose a network endpoint. Format 1 is for small fixtures with at most 4 MiB of plaintext per base. A D1 snapshot and a base archive taken separately do not establish a consistent recovery point.
+`src/worker/recovery/base.ts` captures one SQLite-backed Durable Object at storage version 3, including record comments and activity. The internal functions require a `BaseStore` with the AI and automation tables initialized, as in `BaseDO`. They do not expose a network endpoint. Format 1 is for small fixtures with at most 4 MiB of plaintext per base. A D1 snapshot and a base archive taken separately do not establish a consistent recovery point.
 
 1. Stop all writes, drain in-flight requests and finish Airtable imports. An import checkpoint contains credentials, so capture refuses active imports. Unknown tables, including leftover import staging tables, also block capture. Investigate them on a copy.
 2. Record a common timestamp and call `exportBase(store, baseId, keys, capturedAt)` inside the source object. Keep the encrypted bytes with the matching D1 and attachment archives. Capture checks both directions of record links against the pair tables. It retains revision history, deletion history, dashboards, AI queues, automation state and computation checkpoints. It strips bulk job sessions and marks queued bulk edits as denied in the archive. The source jobs remain unchanged.

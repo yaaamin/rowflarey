@@ -25,7 +25,8 @@ it("resumes the storage upgrade with one table already migrated", () => withStor
   s.sql.exec("INSERT INTO _tables VALUES ('old', 'Old', 'a1', 'name', 't_99')");
   migrateHistory(s.storage);
   migrateHistory(s.storage);
-  expect(s.meta("storageVersion")).toBe("2");
+  expect(s.meta("storageVersion")).toBe("3");
+  expect(s.one("SELECT count(*) n FROM sqlite_master WHERE name IN ('_comments', '_activity')")).toMatchObject({ n: 2 });
   expect(s.one("SELECT * FROM t_99")).toMatchObject({ revision: 0, versions: "{}", data: "{}" });
   expect(s.getRow(tableId, 1)!.revision).toBe(revision);
 }));

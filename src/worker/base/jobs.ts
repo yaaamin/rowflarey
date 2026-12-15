@@ -127,7 +127,7 @@ export class BaseJobs {
           FROM _bulk_rows b LEFT JOIN ${phys} r ON r.id=b.id WHERE b.job=? AND b.id>? ORDER BY b.id LIMIT ?`, job.id, job.cursor, BATCH);
         const updates = batch.filter(r => r.current === r.revision).map(({ id, revision }) => ({ id, revision, cells }));
         const skipped = batch.filter(r => r.current === null).length;
-        const result = updates.length ? s.updateRows(actor, tableId, updates) : undefined;
+        const result = updates.length ? s.withActivitySource("bulk", () => s.updateRows(actor, tableId, updates)) : undefined;
         if (!batch.length) throw new Error("Missing bulk selection");
         const cursor = batch[batch.length - 1].id;
         s.sql.exec(`UPDATE _bulk_jobs SET cursor=?,done=done+?,skipped=skipped+?,conflicts=conflicts+?,attempts=0,retryAt=?,error=NULL WHERE id=?`,

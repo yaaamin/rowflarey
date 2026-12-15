@@ -35,11 +35,13 @@ import { createNet } from "./auto/net";
 import { LIMITS, RECORD_SOURCES, type Automation, type AutomationOp, type AutomationRun, type RunStatus } from "../shared/automations";
 import type { AggregateInput, AggregateResult, GroupKey } from "./base/aggregate";
 
-export type RowOp =
+/** `reason: "undo"` only labels the write in record activity. */
+export type RowOp = (
   | { op: "create"; tableId: string; rows: RowInput[]; afterId?: number; beforeId?: number; typecast?: boolean; source?: "import" }
   | { op: "update"; tableId: string; updates: { id: number; cells: Cells; revision?: number }[]; typecast?: boolean }
   | { op: "delete"; tableId: string; ids: number[]; revisions?: Record<number, number> }
-  | { op: "move"; tableId: string; id: number; revision?: number; afterId: number | null; beforeId: number | null };
+  | { op: "move"; tableId: string; id: number; revision?: number; afterId: number | null; beforeId: number | null }
+) & { reason?: "undo" };
 
 const isObj = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
 const isId = (v: unknown) => Number.isInteger(v);
@@ -48,6 +50,7 @@ const optId = (v: unknown) => v === undefined || v === null || isId(v);
 /** Requests come from the API as JSON; a wrong shape is a 400, not a crash. */
 function checkRowOp(op: RowOp, guarded: boolean) {
   if (!isObj(op) || typeof op.tableId !== "string") throw new UserError("Invalid request: tableId is required");
+  if (op.reason !== undefined && op.reason !== "undo") throw new UserError("Invalid request: reason must be undo");
   switch (op.op) {
     case "create":
       if (!Array.isArray(op.rows) || op.rows.some(r => !isObj(r) || (r.cells !== undefined && !isObj(r.cells)))) throw new UserError("Invalid request: rows must be a list of { cells }");
@@ -415,18 +418,7 @@ export class BaseDO extends DurableObject<Env> {
       checkRowOp(op, clientId !== undefined);
       // Imports suppress triggers and require schema access.
       if (actor.schemaWrite === false && op.op === "create" && op.source === "import") throw new UserError("Only creators can import records");
-      switch (op.op) {
-        case "create":
-          if (op.rows.length > 5000) throw new UserError("At most 5,000 records per request");
-          return this.store.createRows(actor, op.tableId, op.rows, { afterId: op.afterId, beforeId: op.beforeId, typecast: op.typecast, noTriggers: op.source === "import" });
-        case "update":
-          if (op.updates.length > 5000) throw new UserError("At most 5,000 records per request");
-          return this.store.updateRows(actor, op.tableId, op.updates, { typecast: op.typecast });
-        case "delete":
-          return this.store.deleteRows(actor, op.tableId, op.ids, op.revisions);
-        case "move":
-          return this.store.moveRow(actor, op.tableId, op.id, op.afterId, op.beforeId, op.revision);
-      }
+      return this.store.withActivitySource(op.reason, () => this.applyRowOp(actor, op));
     });
     if (res.ok) {
       this.broadcastResult(res.value, actor, clientId);
@@ -434,6 +426,21 @@ export class BaseDO extends DurableObject<Env> {
       await this.kickJobs();
     }
     return res;
+  }
+
+  private applyRowOp(actor: Actor, op: RowOp): MutationResult {
+    switch (op.op) {
+      case "create":
+        if (op.rows.length > 5000) throw new UserError("At most 5,000 records per request");
+        return this.store.createRows(actor, op.tableId, op.rows, { afterId: op.afterId, beforeId: op.beforeId, typecast: op.typecast, noTriggers: op.source === "import" });
+      case "update":
+        if (op.updates.length > 5000) throw new UserError("At most 5,000 records per request");
+        return this.store.updateRows(actor, op.tableId, op.updates, { typecast: op.typecast });
+      case "delete":
+        return this.store.deleteRows(actor, op.tableId, op.ids, op.revisions);
+      case "move":
+        return this.store.moveRow(actor, op.tableId, op.id, op.afterId, op.beforeId, op.revision);
+    }
   }
 
   /** Whether `count` more records fit, so the app can refuse an import or paste before writing any of it. */

@@ -33,6 +33,7 @@ import { mcpRoutes } from "./mcp/server";
 import { benchRoutes } from "./bench";
 import { automationRoutes } from "./routes-automations";
 import { aiRoutes } from "./routes-ai";
+import { commentRoutes } from "./routes-comments";
 import { ensureSchema } from "./schema";
 import { maintenance } from "./recovery/maintenance";
 import { observeQuery, requestTelemetry } from "./telemetry";
@@ -808,6 +809,7 @@ app.route("/api", serviceAccounts);
 app.route("/api", privacy);
 
 app.route("/api", aiRoutes);
+app.route("/api", commentRoutes);
 app.route("/api", automationRoutes);
 app.route("/api/v1", apiV1);
 app.route("/api/_bench", benchRoutes);

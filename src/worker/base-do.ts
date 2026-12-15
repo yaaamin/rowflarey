@@ -8,6 +8,8 @@ import type { Env } from "./env";
 import { attachments } from "./attachments";
 import { readImages } from "./ai/images";
 import { RecordConflict } from "./base/history";
+import { CommentError, RecordComments, type CommentChange, type CommentOp } from "./base/comments";
+import type { ActivityEntry } from "./base/activity";
 import { BaseStore, UserError, type Actor, type FieldInput, type MutationResult, type QueryInput, type QueryResult, type RowInput } from "./base/store";
 import type { Cells, ClientMessage, Field, FieldOptions, FieldType, Member, Presence, Row, Schema, ServerMessage, SharedViewPage, ViewConfig, ViewType } from "../shared/types";
 import type { BulkRequest } from "./base/jobs";
@@ -441,6 +443,43 @@ export class BaseDO extends DurableObject<Env> {
       case "move":
         return this.store.moveRow(actor, op.tableId, op.id, op.afterId, op.beforeId, op.revision);
     }
+  }
+
+  // ---------- comments and activity ----------
+
+  private recordComments?: RecordComments;
+  private get commentStore() {
+    return (this.recordComments ??= new RecordComments(this.store.sql, (tableId, rowId) => !!this.store.maybeTable(tableId) && !!this.store.getRow(tableId, rowId)));
+  }
+
+  private commentSafe<T>(fn: () => T): Result<T> {
+    try {
+      return this.safe(fn);
+    } catch (e) {
+      if (e instanceof CommentError) return { ok: false, error: e.message, status: e.status };
+      throw e;
+    }
+  }
+
+  comments(tableId: string, rowId: number, before?: number): Result<ReturnType<RecordComments["list"]>> {
+    return this.commentSafe(() => {
+      if (!this.store.maybeTable(tableId)) throw new CommentError("Table not found", 404);
+      return this.commentStore.list(tableId, rowId, before);
+    });
+  }
+
+  /** `allowed` holds the user IDs the Worker found may open this base; mentions of anyone else are not recorded. */
+  commentOp(actor: Actor, op: CommentOp, allowed: string[], moderator: boolean): Result<CommentChange> {
+    const res = this.commentSafe(() => this.commentStore.apply(actor, op, new Set(allowed), moderator));
+    if (res.ok) this.broadcast({ type: "comments", tableId: res.value.comment.tableId, rowId: res.value.comment.rowId });
+    return res;
+  }
+
+  activity(tableId: string, rowId: number, before?: number): Result<{ entries: ActivityEntry[]; next: number | null }> {
+    return this.commentSafe(() => {
+      if (!this.store.maybeTable(tableId)) throw new CommentError("Table not found", 404);
+      return this.store.activity.list(tableId, rowId, before);
+    });
   }
 
   /** Whether `count` more records fit, so the app can refuse an import or paste before writing any of it. */

@@ -116,6 +116,23 @@ Step 1 (activity storage and write path) is implemented. Nothing has been run ye
 - Recovery: `_comments` and `_activity` are added to `fixed`. The archive and command-line manifests now require storage version 3. `docs/recovery.md` and `docs/deployment-profiles.md` are updated. Archives from storage version 2 restore only with the release that captured them.
 - Tests: `test/worker/activity.test.ts` is new. `test/worker/revisions.test.ts` now expects storage version 3.
 
+Step 2 (comments, routes, mentions and permissions) is implemented. Nothing has been run yet.
+
+- `src/worker/base/comments.ts` handles add, edit and delete:
+  - One-level threads, a 10,000-character limit, and mention tokens written as `@[userId]`.
+  - Authors can edit their comments. Authors and base admins (`members` capability) can delete them.
+  - Deletion clears the text and mentions and leaves a placeholder.
+  - Each change returns the newly mentioned user IDs (without the author) for step 3.
+- `src/worker/base-do.ts` adds `comments`, `commentOp` and `activity`. A comment change broadcasts `{ type: "comments", tableId, rowId }`. The open activity tab refreshes from the existing row messages, so there is no separate activity message.
+- `src/worker/routes-comments.ts` is mounted at `/api` and requires a browser session:
+  - `GET /bases/:base/mentionable?q=`
+  - `GET` and `POST /bases/:base/records/:table/:row/comments`
+  - `PATCH` and `DELETE /bases/:base/comments/:id`
+  - `GET /bases/:base/records/:table/:row/activity`
+- `mentionable()` lists workspace members who are not suspended. Bases with an enterprise policy list owners only. Restricted bases list owners and base readers. Mentions are checked against this list on every save.
+- Change from the plan: the Activity tab lists record changes only. Comments have their own tab, and the API does not merge them into activity.
+- Tests: `test/worker/comments.test.ts`.
+
 ## User checks
 
 None have run. Recommended later: `bun run typecheck`, `bun run test`, a two-account manual mention test with and without mail configured, a restricted base and an enterprise base, and the record dialog at 390, 768 and 1440 px in both themes.

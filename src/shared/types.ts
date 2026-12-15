@@ -379,7 +379,26 @@ export type ServerMessage =
   | { type: "cursor"; user: Presence }
   | { type: "jobs"; jobs: JobInfo[] }
   | { type: "automations" }
-  | { type: "aiProgress"; progress: AiProgress[] };
+  | { type: "aiProgress"; progress: AiProgress[] }
+  /** A record's comments changed; an open record panel refetches them. Activity follows row messages. */
+  | { type: "comments"; tableId: string; rowId: number };
+
+/** A comment on a record. Mentions in `body` are written @[userId]; `mentions` lists those recorded. */
+export interface RecordComment {
+  id: number;
+  tableId: string;
+  rowId: number;
+  /** The thread's first comment, for replies; threads are one level deep. */
+  parentId: number | null;
+  author: string;
+  /** The author's name when they wrote it, shown if they are no longer a member. */
+  authorName: string;
+  body: string;
+  mentions: string[];
+  createdAt: number;
+  editedAt: number | null;
+  deleted: boolean;
+}
 
 export interface Presence {
   sid: string;

@@ -34,6 +34,7 @@ it("keeps a durable restore interlock until verification and separate approval",
   await expect(assertNotRestoring(env)).rejects.toThrow(/promoted/);
   expect((await send({ op: "verified" })).status).toBe(409);
   expect((await send({ op: "write", part, first: true })).status).toBe(200);
+  expect((await send({ op: "catalog" })).status).toBe(200);
   const approved = { ...setup, RECOVERY_PROMOTE: id };
   expect((await send({ op: "promote" }, approved)).status).toBe(409);
   expect((await send({ op: "verified" })).status).toBe(200);

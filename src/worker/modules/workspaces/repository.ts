@@ -20,10 +20,13 @@ export const serviceQuery = `WITH access_members AS (
 
 export async function listWorkspaces(env: Env, userId: string, sessionId = "", policy?: TokenPolicy) {
   const { results } = await env.DB.prepare(
-    `${membershipQuery} SELECT w.id, w.name, m.role FROM access_members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.created_at`,
-  ).bind(sessionId, userId).all<WorkspaceInfo>();
+    `${membershipQuery} SELECT w.id, w.name, m.role,
+      EXISTS (SELECT 1 FROM grants g WHERE g.workspace_id = w.id AND g.user_id = m.user_id) AS temporary
+      FROM access_members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.created_at`,
+  ).bind(sessionId, userId).all<Omit<WorkspaceInfo, "temporary"> & { temporary: number }>();
   // This is the account's membership list, not the token's base permissions.
-  return results.filter(w => !policy?.workspaceId || policy.workspaceId === w.id);
+  return results.filter(w => !policy?.workspaceId || policy.workspaceId === w.id)
+    .map(({ temporary, ...workspace }): WorkspaceInfo => temporary ? { ...workspace, temporary: true } : workspace);
 }
 
 export async function workspaceRole(env: Env, wsId: string, userId: string, sessionId = "") {

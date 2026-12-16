@@ -17,8 +17,9 @@ import m0012 from "../../migrations/0012_notifications.sql";
 
 import m0013 from "../../migrations/0013_automation_notifications.sql";
 import m0014 from "../../migrations/0014_instance_auth.sql";
+import m0015 from "../../migrations/0015_instance_storage.sql";
 
-const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007], [8, m0008], [9, m0009], [10, m0010], [11, m0011], [12, m0012], [13, m0013], [14, m0014]];
+const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007], [8, m0008], [9, m0009], [10, m0010], [11, m0011], [12, m0012], [13, m0013], [14, m0014], [15, m0015]];
 
 let ready: Promise<void> | null = null;
 

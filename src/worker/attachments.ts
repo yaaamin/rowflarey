@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { s3Store } from "./s3";
+import { deploymentS3, savedStorage, s3Store } from "./s3";
 
 export interface FileInfo {
   size: number;
@@ -26,8 +26,21 @@ function info(obj: R2Object): FileInfo {
 }
 
 export function attachments(env: Env): AttachmentStore {
-  if (env.S3_ENDPOINT || env.S3_BUCKET || env.S3_REGION || env.S3_ACCESS_KEY_ID || env.S3_SECRET_ACCESS_KEY) return s3Store(env);
-  const bucket = env.FILES;
+  if (deploymentS3(env)) return s3Store(env);
+  // Resolve once per operation so a concurrent switch cannot split a multi-step upload or cleanup.
+  let current: Promise<AttachmentStore> | undefined;
+  const store = () => current ??= savedStorage(env).then(({ settings }) =>
+    settings ? s3Store({ ...env, ...settings }) : r2Store(env.FILES));
+  return {
+    put: async (...args) => (await store()).put(...args),
+    head: async key => (await store()).head(key),
+    get: async (...args) => (await store()).get(...args),
+    list: async (...args) => (await store()).list(...args),
+    delete: async keys => (await store()).delete(keys),
+  };
+}
+
+function r2Store(bucket: R2Bucket): AttachmentStore {
   return {
     async put(key, body, contentType) {
       return (await bucket.put(key, body, { httpMetadata: { contentType } })).size;

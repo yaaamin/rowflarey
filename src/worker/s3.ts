@@ -3,6 +3,7 @@ import { XMLBuilder, XMLParser, XMLValidator } from "fast-xml-parser";
 import { z } from "zod";
 import type { AttachmentStore, FileInfo } from "./attachments";
 import type { Env } from "./env";
+import { decryptSecret } from "./secrets";
 
 const config = z.object({
   S3_ENDPOINT: z.url(),
@@ -11,6 +12,20 @@ const config = z.object({
   S3_ACCESS_KEY_ID: z.string().min(1),
   S3_SECRET_ACCESS_KEY: z.string().min(1),
 });
+export function deploymentS3(env: Env) {
+  return !!(env.S3_ENDPOINT || env.S3_BUCKET || env.S3_REGION || env.S3_ACCESS_KEY_ID || env.S3_SECRET_ACCESS_KEY);
+}
+
+export async function savedStorage(env: Env) {
+  const row = await env.DB.prepare("SELECT revision, secret_enc FROM instance_storage WHERE id=1")
+    .first<{ revision: string; secret_enc: string | null }>();
+  if (!row || row.secret_enc === null) return { revision: row?.revision ?? "", settings: null };
+  if (!env.SECRET_KEY) throw new Error("Missing storage credential key");
+  const raw = JSON.parse(await decryptSecret(env.SECRET_KEY, row.secret_enc));
+  if (raw.revision !== row.revision) throw new Error("Invalid storage revision");
+  return { revision: row.revision, settings: config.parse(raw) };
+}
+
 const xml = new XMLBuilder({});
 const parser = new XMLParser({ parseTagValue: false, trimValues: false, isArray: name => name === "Contents" || name === "Deleted" });
 const listing = z.object({ ListBucketResult: z.object({

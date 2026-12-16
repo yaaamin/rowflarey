@@ -12,6 +12,7 @@ import type { Env } from "./env";
 import { attachments, deleteBaseFiles, fileName, readAttachment } from "./attachments";
 import { oidc } from "./oidc";
 import { authSettings, resolveAuth } from "./instance-auth";
+import { storageSettings } from "./instance-storage";
 import { enterprise } from "./modules/workspaces/enterprise";
 import { authenticate, strongProvider, clearCookie, hashPassword, randomToken, sha256, verifyPassword, type User } from "./auth";
 import { requireUser } from "./access";
@@ -195,6 +196,7 @@ app.patch("/api/admin/instance/settings", async c => {
 });
 
 app.route("/api/admin/instance/authentication", authSettings);
+app.route("/api/admin/instance/storage", storageSettings);
 app.route("/api/admin/instance", administration);
 
 function requireEmailAuth(c: AppContext, mode: "password" | "code") {

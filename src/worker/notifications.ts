@@ -48,7 +48,7 @@ export async function deliverAutomationNotification(env: Env, baseId: string, re
         (SELECT 1 FROM json_each(p.policy,'$.automations') WHERE json_extract(value,'$.id')=? AND json_extract(value,'$.version')=?)))`)
     .bind(req.tableId ?? null, req.rowId ?? null, req.automationId, req.name, req.subject, req.body, Date.now(), req.deliveryId,
       baseId, req.deliveryId, req.audience, JSON.stringify(req.userIds), JSON.stringify(req.groupIds), req.automationId, req.version ?? null);
-  const [, recipients] = await env.DB.batch([insert, env.DB.prepare("SELECT user_id FROM notifications WHERE base_id=? AND delivery_id=?").bind(baseId, req.deliveryId)]);
+  const [, recipients] = await env.DB.batch<{ user_id: string }>([insert, env.DB.prepare("SELECT user_id FROM notifications WHERE base_id=? AND delivery_id=?").bind(baseId, req.deliveryId)]);
   return recipients.results.map(row => String(row.user_id));
 }
 

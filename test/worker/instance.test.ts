@@ -1,5 +1,6 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { attachments } from "../../src/worker/attachments";
 import { setMailerForTests, type AccountMail } from "../../src/worker/account-mail";
 import worker from "../../src/worker/index";
 import { initializeInstance } from "../../src/worker/schema";
@@ -19,6 +20,7 @@ const claim = async (client = new HttpClient(), email?: string) => {
 
 beforeEach(async () => {
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM instance_storage"),
     env.DB.prepare("DELETE FROM instance_auth"),
     env.DB.prepare("DELETE FROM instance_auth_audit"),
     env.DB.prepare("DELETE FROM instance_policy_audit"),
@@ -98,6 +100,43 @@ describe("instance authentication", () => {
     setMailerForTests(async message => { sent.push(message); });
   });
   afterEach(() => setMailerForTests(undefined));
+
+  it("protects attachment settings, tests S3 before saving and never returns keys", async () => {
+    const url = "/api/admin/instance/storage";
+    const { client } = await claim(new AuthClient());
+    expect((await new HttpClient().req("GET", url)).status).toBe(401);
+    expect((await new HttpClient(await tokenFor(client)).req("GET", url)).status).toBe(403);
+    const initial = await client.req("GET", url);
+    if (env.S3_ENDPOINT) {
+      expect(initial.json.locked).toBe(true);
+      expect((await client.req("POST", url, {})).status).toBe(403);
+      return;
+    }
+    const visible = { endpoint: "https://objects.example.test", region: "auto", bucket: "test-bucket" };
+    const settings = { ...visible, accessKey: "test-key", secret: "fixture-secret" };
+    const body = { revision: "", credential: password, settings };
+    expect((await client.req("POST", url, { ...body, credential: "wrong" })).status).toBe(403);
+    expect((await client.req("POST", url, { ...body, settings: { ...settings, endpoint: "https://localhost" } })).status).toBe(400);
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockImplementation(async () => new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"));
+    try {
+      expect((await client.req("POST", url, body)).status).toBe(400);
+      expect(await count("instance_storage")).toBe(0);
+      const result = await client.req("POST", url, body);
+      expect(result.status).toBe(200);
+      const read = await client.req("GET", url);
+      expect(read.json.settings).toEqual(visible);
+      const stored = await env.DB.prepare("SELECT secret_enc FROM instance_storage").first();
+      for (const key of [settings.accessKey, settings.secret]) expect(JSON.stringify([stored, read.json, result.json])).not.toContain(key);
+      await attachments(env).list("base/");
+      expect((fetch.mock.calls.at(-1)![0] as Request).url).toContain("objects.example.test/test-bucket");
+      expect((await client.req("POST", url, { ...body, settings: null })).status).toBe(409);
+      expect((await client.req("POST", url, { ...body, settings: null, revision: result.json.revision })).status).toBe(200);
+      expect((await client.req("GET", url)).json.settings).toBeNull();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 
   it("requires a session, fresh password and a usable local method", async () => {
     const { client } = await claim();

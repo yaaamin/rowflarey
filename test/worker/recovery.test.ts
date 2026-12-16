@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { exportControlPlane, restoreControlPlane, type RecoveryKeys } from "../../src/worker/recovery/control-plane";
 import { encryptSecret } from "../../src/worker/secrets";
 
@@ -10,6 +10,17 @@ async function keys(): Promise<RecoveryKeys> {
 
 const db = env.DB;
 const first = (query: string) => db.prepare(query).first();
+
+const clearFixtures = () => ["workspaces", "users", "instance_access_audit", "email_codes", "instance_settings"]
+  .map(table => db.prepare(`DELETE FROM ${table}`));
+
+// Tests share D1 within this file. Start each export with only a configured instance.
+beforeEach(async () => {
+  await db.batch([
+    ...clearFixtures(),
+    db.prepare("INSERT INTO instance_settings (id, setup_completed_at, signup_policy) VALUES (1, ?, 'open')").bind(Date.now()),
+  ]);
+});
 
 it("round trips permissions and encrypted mail without restoring live grants or service credentials", async () => {
   const key = await keys();
@@ -35,7 +46,7 @@ it("round trips permissions and encrypted mail without restoring live grants or 
   expect(await first("SELECT id FROM sessions")).toEqual({ id: "s" });
 
   // Simulate a second, freshly migrated D1 binding in this isolated workerd test.
-  await db.batch(["workspaces", "users", "instance_access_audit", "instance_settings"].map(t => db.prepare(`DELETE FROM ${t}`)));
+  await db.batch(clearFixtures());
   await expect(restoreControlPlane(db, bytes, { ...key, secretKey: "wrong" })).rejects.toThrow();
   expect(await first("SELECT * FROM users")).toBeNull();
   const report = await restoreControlPlane(db, bytes, key);

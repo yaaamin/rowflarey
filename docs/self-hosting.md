@@ -212,7 +212,11 @@ Before reverting to local sign-in, review local passwords and revoke obsolete se
 
 ### External attachment storage
 
-Leave all five S3 settings unset for native R2 on Cloudflare or local R2 under `/data` on Docker. If you set any of them, attachment operations require all five. They never fall back to R2 on an error.
+Instance admins can open **Settings > Instance > Attachment storage** and select **Configure S3**. Set `SECRET_KEY` on the deployment first. Enter the five values below and confirm your identity. **Test and save S3** checks bucket listing, not upload or delete permissions. Rowflare encrypts the configuration in D1 and never sends saved keys back to the browser. Enter both keys again when editing. Choose **Default R2 storage** to remove the saved S3 configuration.
+
+Any S3 environment variable with a value locks the editor and overrides the saved configuration. Set all five together. Removing them reactivates any saved configuration. Without either configuration, Rowflare uses native R2 on Cloudflare or local R2 under `/data` on Docker. Attachment operations never fall back to R2 on an error.
+
+Logical recovery archives exclude storage settings so a restore cannot write to the source bucket. Configure the target store through deployment settings before restoring. Keep a separate copy of the credentials.
 
 | Setting | Value |
 | --- | --- |

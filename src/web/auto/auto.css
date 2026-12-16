@@ -53,7 +53,7 @@
 .auto-panel-head .auto-panel-title { flex: 1; }
 .auto-panel-title { margin: 0; font-size: 15px; }
 .auto-field { display: flex; flex-direction: column; gap: 6px; }
-.auto-field-label { font-size: 12px; color: var(--muted); }
+.auto-field-label { font-size: var(--ui-font-size); color: var(--muted); }
 .auto-inline { display: flex; gap: 6px; align-items: center; }
 .auto-inline > .input, .auto-inline > .tpl-input { flex: 1; min-width: 0; }
 .auto-checks { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; }

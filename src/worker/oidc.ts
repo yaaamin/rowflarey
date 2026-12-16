@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { base64url, createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { z } from "zod";
+import type { Env } from "./env";
 import { safeNextPath } from "../shared/sign-in";
 import { callbackUrl } from "../shared/instance-auth";
 import { HttpError, requireUser, type AppContext, type Vars } from "./access";

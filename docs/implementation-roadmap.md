@@ -4,30 +4,30 @@ This is the approved target for an independent AGPL-3.0-only product. Keep the e
 
 ## Implementation progress
 
-The user reported no issues during initial manual testing. The report did not specify which workflows or environments the tests covered.
+The user reported that all 14 user checks passed for issues 01 through 13 and 16. Recovery and release remain in progress.
 
-Fourteen of 16 issues still need issue-specific validation. Issues 14 and 15 are in progress. No issues have been closed. Issue 08 needs benchmark results. Issue 09 needs cache and render measurements. Issue 10 needs frame times and memory measurements. Issue 11 needs comparative screenshots and visual review. Issues 12 and 13 need provider trials.
+The status "Implemented" means the changes are in place and the user reported no issues. The linked tickets still need the results before closure. Record benchmark results for issue 08, cache and render measurements for issue 09, frame times and memory measurements for issue 10, comparative screenshots for issue 11 and provider trial results for issues 12 and 13.
 
 | Issue | Phase | Status | Changes or planned work |
 | --- | --- | --- | --- |
-| [01. Bun](../.scratch/modernization/issues/01-bun.md) | 0 | Awaiting user validation | Switched package scripts, CI and Docker to Bun. Kept Node.js and workerd. |
-| [02. Workspace home](../.scratch/modernization/issues/02-workspace-home.md) | 1 | Awaiting user validation | Redesigned navigation and base search. Separated loading, empty, failed and unavailable states. |
-| [03. Workspace reads](../.scratch/modernization/issues/03-workspace-contract.md) | 1 | Awaiting user validation | Extracted five Hono read routes and shared membership queries. Added request IDs and error decoding. |
-| [04. Identity](../.scratch/modernization/issues/04-identity.md) | 2 | Awaiting user validation | Added the instance directory, audited self-assignment, suspension and WebSocket access renewal. |
-| [05. Capabilities](../.scratch/modernization/issues/05-capabilities.md) | 2 | Awaiting user validation | Separated record and schema permissions. Added restricted bases, scoped tokens and session revocation. |
-| [06. Revisions](../.scratch/modernization/issues/06-revisions.md) | 3 | Awaiting user validation | Added record revisions, guarded undo, bounded WebSocket replay and 30-day record recovery. |
-| [07. Jobs](../.scratch/modernization/issues/07-jobs.md) | 3 | Awaiting user validation | Added resumable bulk updates, computation progress, deferred automation checks and safeguards against duplicate delivery. |
-| [08. Queries](../.scratch/modernization/issues/08-windows.md) | 4 | Awaiting user validation | Bounded web and REST pages, added cursor checks and deferred counts, and added a typed projection benchmark. Measurements are pending. |
-| [09. Client](../.scratch/modernization/issues/09-client.md) | 5 | Awaiting user validation | Separated metadata, bounded row windows, pending edits, history and WebSocket updates. Added cache and render counters. |
-| [10. Grid](../.scratch/modernization/issues/10-grid.md) | 6 | Awaiting user validation | Added indexed grid windows, group counts, range operations, query selection with exclusions and record navigation outside the canvas. |
-| [11. Visual rollout](../.scratch/modernization/issues/11-visual-rollout.md) | 7 | Awaiting user validation | Shared the workspace palette, added personal display settings and a mobile record list, and separated filter and sort drafts from shared saves. |
-| [12. Enterprise controls](../.scratch/modernization/issues/12-enterprise.md) | 8 | Awaiting user validation | Added [REST service accounts](security-model.md#rest-service-accounts), OIDC with provider MFA, [read-only group roles](security-model.md#enterprise-data-policies) scoped by table, field and record, versioned automation approvals and audit events. |
-| [13. Storage](../.scratch/modernization/issues/13-storage.md) | 9 | Awaiting user validation | Added [external S3 storage](self-hosting.md#external-attachment-storage) for attachments, imports, AI reads and cleanup. R2 remains the default. Provider comparison is pending. |
+| [01. Bun](../.scratch/modernization/issues/01-bun.md) | 0 | Implemented | Switched package scripts, CI and Docker to Bun. Kept Node.js and workerd. |
+| [02. Workspace home](../.scratch/modernization/issues/02-workspace-home.md) | 1 | Implemented | Redesigned navigation and base search. Separated loading, empty, failed and unavailable states. |
+| [03. Workspace reads](../.scratch/modernization/issues/03-workspace-contract.md) | 1 | Implemented | Extracted five Hono read routes and shared membership queries. Added request IDs and error decoding. |
+| [04. Identity](../.scratch/modernization/issues/04-identity.md) | 2 | Implemented | Added the instance directory, audited self-assignment, suspension and WebSocket access renewal. |
+| [05. Capabilities](../.scratch/modernization/issues/05-capabilities.md) | 2 | Implemented | Separated record and schema permissions. Added restricted bases, scoped tokens and session revocation. |
+| [06. Revisions](../.scratch/modernization/issues/06-revisions.md) | 3 | Implemented | Added record revisions, guarded undo, bounded WebSocket replay and 30-day record recovery. |
+| [07. Jobs](../.scratch/modernization/issues/07-jobs.md) | 3 | Implemented | Added resumable bulk updates, computation progress, deferred automation checks and safeguards against duplicate delivery. |
+| [08. Queries](../.scratch/modernization/issues/08-windows.md) | 4 | Implemented | Bounded web and REST pages, added cursor checks and deferred counts, and added a typed projection benchmark. |
+| [09. Client](../.scratch/modernization/issues/09-client.md) | 5 | Implemented | Separated metadata, bounded row windows, pending edits, history and WebSocket updates. Added cache and render counters. |
+| [10. Grid](../.scratch/modernization/issues/10-grid.md) | 6 | Implemented | Added indexed grid windows, group counts, range operations, query selection with exclusions and record navigation outside the canvas. |
+| [11. Visual rollout](../.scratch/modernization/issues/11-visual-rollout.md) | 7 | Implemented | Shared the workspace palette, added personal display settings and a mobile record list, and separated filter and sort drafts from shared saves. |
+| [12. Enterprise controls](../.scratch/modernization/issues/12-enterprise.md) | 8 | Implemented | Added [REST service accounts](security-model.md#rest-service-accounts), OIDC with provider MFA, [read-only group roles](security-model.md#enterprise-data-policies) scoped by table, field and record, versioned automation approvals and audit events. |
+| [13. Storage](../.scratch/modernization/issues/13-storage.md) | 9 | Implemented | Added [external S3 storage](self-hosting.md#external-attachment-storage) for attachments, imports, AI reads and cleanup. R2 remains the default. |
 | [14. Recovery](../.scratch/modernization/issues/14-recovery.md) | 9 | In progress | Added [offline recovery commands](recovery.md), paged encrypted archives, restore isolation, separate promotion, Linux volume ownership checks and a [drill recorder](recovery.md#recording-a-trial) for data loss, outage and duplicate delivery. Cross-profile restoration and externally fenced failover trials remain open. |
 | [15. Release](../.scratch/modernization/issues/15-release.md) | 10 | In progress | Added [candidate notes](candidate-notes.md), [operation logs](self-hosting.md#operation-logs), [manual staging](release-qualification.md#cloudflare-staging-rehearsal), native image checks, [Worker benchmarks](performance-targets.md#automated-worker-measurements), [Helm upgrade rehearsal](release-qualification.md#helm-upgrade-rehearsal), manual GHCR publication and a per-commit [qualification report](release-qualification.md#qualification-report). Execution, publication and measured results remain pending. |
-| [16. Record collaboration](../.scratch/modernization/issues/16-record-collaboration.md) | 11 | Awaiting user validation | Added record comments with @mentions, per-record activity, in-app notifications and optional mention emails through instance mail. Base storage moves to version 3 and D1 to migration 0012. |
+| [16. Record collaboration](../.scratch/modernization/issues/16-record-collaboration.md) | 11 | Implemented | Added record comments with @mentions, per-record activity, in-app notifications and optional mention emails through instance mail. Base storage moves to version 3 and D1 to migration 0012. |
 
-### Pending validation for issues 01 through 13
+### User checks for issues 01 through 13
 
 - Check a clean `bun install --frozen-lockfile`, then run `bun run typecheck`, `bun run test`, `bun run build` and `bun run build:docker`.
 - Review the [workspace redesign](visual-redesign.md) at 390, 768 and 1440 pixels in both themes. Check keyboard navigation and missing workspace access.
@@ -44,7 +44,7 @@ Fourteen of 16 issues still need issue-specific validation. Issues 14 and 15 are
 - Rehearse migrations 0010 and 0011, then check provider sign-in, reader isolation, credential rotation, audit history and queued operations against [issue 12](../.scratch/modernization/issues/12-enterprise.md).
 - Run the [attachment contract](../.scratch/modernization/issues/13-storage.md) with local R2 and a disposable S3 bucket. Repeat the file workflow on Cloudflare staging.
 
-### Pending validation for issue 16
+### User checks for issue 16
 
 - Rehearse base storage version 3 and migration `0012_notifications.sql` on a copy. Base archives from storage version 2 restore only with the release that captured them.
 - With two accounts, check comments, replies, edits, deletes, the mention picker and live updates. Repeat on a restricted base, a base with a data policy and after suspending the mentioned account.

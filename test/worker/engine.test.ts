@@ -234,7 +234,7 @@ describe("base store", () => {
       let steps = 0;
       while (s.hasJobs()) { s.runJobStep(); steps++; }
       expect(steps).toBe(6);
-      const last = s.getRows(p.tasks, s.query(p.tasks, { limit: 0 }).ids.slice(-1))[0];
+      const last = s.getRows(p.tasks, s.query(p.tasks, { offset: rows.length - 1, limit: 1 }).ids)[0];
       expect(last.cells[fid]).toBe(2599 * 2);
     });
   });

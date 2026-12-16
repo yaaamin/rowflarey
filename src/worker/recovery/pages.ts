@@ -23,7 +23,7 @@ export async function databasePage(env: Env, action: PageOperation, at: number) 
   const restoring = env.RECOVERY_MODE === "restore";
   if (action.op === "catalog") {
     const installed = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_rowflare_schema'").first();
-    if (installed && await db.prepare("SELECT max(version) AS version FROM _rowflare_schema").first<number>("version") !== 12) {
+    if (installed && await db.prepare("SELECT max(version) AS version FROM _rowflare_schema").first<number>("version") !== d1.installedSchema) {
       throw new Error("Unexpected D1 version");
     }
     const checks = await db.batch(d1.integrityChecks(db, restoring));

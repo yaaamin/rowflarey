@@ -24,6 +24,11 @@ const manifest = z.strictObject({
 });
 type Section = z.infer<typeof section>;
 
+// Format 1 hashes rows before sequence, regardless of the schema's property order.
+function serializeSections(sections: Section[]) {
+  return JSON.stringify(sections.map(({ name, columns, rows, sequence }) => ({ name, columns, rows, sequence })));
+}
+
 function tableNames(s: BaseStore) {
   return s.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name").map(r => r.name);
 }
@@ -119,7 +124,7 @@ function capture(s: BaseStore, baseId: string, capturedAt: number, exporting: bo
 /** Run in a quiescent BaseDO. All SQLite reads finish before the first await. */
 export async function exportBase(s: BaseStore, baseId: string, keys: RecoveryKeys, capturedAt = Date.now()) {
   const sections = capture(s, baseId, capturedAt, true);
-  const checksum = await sha256(encoder.encode(JSON.stringify(sections)));
+  const checksum = await sha256(encoder.encode(serializeSections(sections)));
   const data = manifest.parse({ version: 1, storageVersion: STORAGE_VERSION, keyId: keys.keyId, baseId, capturedAt, checksum, sections });
   const bytes = encoder.encode(JSON.stringify(data));
   if (bytes.length > limit) throw new Error("Base archive exceeds 4 MiB");
@@ -160,7 +165,7 @@ export async function restoreBase(s: BaseStore, baseId: string, bytes: Uint8Arra
   if (bytes.length <= 28 || bytes.length > limit + 28) throw new Error("Invalid base archive size");
   const plain = await unseal(keys.archiveKey, `rowflare:base:1:${baseId}`, bytes);
   const data = manifest.parse(JSON.parse(new TextDecoder().decode(plain)));
-  const expected = JSON.stringify(data.sections);
+  const expected = serializeSections(data.sections);
   if (data.baseId !== baseId || data.keyId !== keys.keyId || await sha256(encoder.encode(expected)) !== data.checksum) throw new Error("Base manifest mismatch");
   if (await s.storage.getAlarm() !== null) throw new Error("Recovery target has an alarm");
   s.storage.transactionSync(() => {
@@ -168,7 +173,7 @@ export async function restoreBase(s: BaseStore, baseId: string, bytes: Uint8Arra
     s.sql.exec("DELETE FROM _meta");
     for (const part of data.sections) load(s, part);
     if (s.one("SELECT 1 FROM _bulk_jobs WHERE session<>'' OR status='queued' LIMIT 1")) throw new Error("Unsafe bulk job");
-    if (JSON.stringify(capture(s, baseId, data.capturedAt, false)) !== expected) throw new Error("Base readback mismatch");
+    if (serializeSections(capture(s, baseId, data.capturedAt, false)) !== expected) throw new Error("Base readback mismatch");
   });
   s.invalidate();
   const { sections, ...report } = data;

@@ -75,6 +75,7 @@ function form(env: Env): AuthForm {
 }
 
 export async function proofMethod(env: Env, user: string) {
+  if (strongProvider(env)) return { method: "oidc" as const, hash: null };
   const current = form(env);
   const hash = current.password && await env.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(user).first<string>("password_hash");
   if (hash) return { method: "password" as const, hash };

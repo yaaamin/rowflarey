@@ -59,6 +59,16 @@ it("limits temporary grants to one session, expires them on read and records the
   expect((await admin.req("GET", path)).status).toBe(404);
 });
 
+it("marks temporary owners and prevents them from managing service accounts", async () => {
+  const { admin, grant, wsId, baseId } = await fixture("temporary-service");
+  expect((await admin.req("POST", grant, { ...temporary, role: "owner" })).status).toBe(200);
+  const me = await admin.req("GET", "/api/auth/me");
+  expect(me.json.workspaces).toContainEqual(expect.objectContaining({ id: wsId, role: "owner", temporary: true }));
+  const path = `/api/workspaces/${wsId}/service-accounts`;
+  expect((await admin.req("GET", path)).status).toBe(403);
+  expect((await admin.req("POST", path, { name: "Exporter", baseId })).status).toBe(403);
+});
+
 it("preserves a later membership change instead of restoring a stale role", async () => {
   const { admin, owner, actor, wsId, grant, baseId } = await fixture("membership");
   expect((await admin.req("POST", grant, { ...temporary, duration: "permanent" })).status).toBe(200);

@@ -6,6 +6,7 @@ export type { RecoveryKeys } from "./crypto";
 
 // Format 1, migrations 0001 through 0014. Keep parents before children. Never
 // take SQL, table names or column names from the archive.
+export const recoverySchema = 14;
 export const columns = {
   instance_settings: "id,setup_completed_at,signup_policy",
   users: "id,email,name,password_hash,created_at,email_verified_at",
@@ -36,14 +37,16 @@ export const columns = {
   instance_auth_audit: "id,actor,changed_at,methods",
 };
 export const tables = Object.keys(columns) as (keyof typeof columns)[];
-export const excluded = ["instance_auth_drafts", "sessions", "strong_sessions", "workspace_grants", "api_tokens", "strong_tokens", "token_policies",
+// Migration 15 is deployment-specific. Never point a restored instance at the source bucket.
+export const installedSchema = 15;
+export const excluded = ["instance_storage", "instance_auth_drafts", "sessions", "strong_sessions", "workspace_grants", "api_tokens", "strong_tokens", "token_policies",
   "email_tokens", "email_codes", "invites", "shares", "notifications"];
 const limit = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
 const format = "rowflare:d1:1";
 const cell = z.union([z.string(), z.int(), z.null()]);
 const archive = z.strictObject({
-  version: z.literal(1), schema: z.union([z.literal(12), z.literal(14)]), capturedAt: z.int().positive(),
+  version: z.literal(1), schema: z.union([z.literal(12), z.literal(recoverySchema)]), capturedAt: z.int().positive(),
   keyId: z.string().min(1).max(128), checksum: z.string().length(64),
   sections: z.array(z.strictObject({ name: z.string(), count: z.int().nonnegative(), rows: z.array(z.array(cell)) })).max(tables.length),
 });
@@ -111,7 +114,7 @@ export async function checkRows(name: keyof typeof columns, rows: Sections[numbe
 export async function exportControlPlane(db: D1Database, keys: RecoveryKeys) {
   const capturedAt = Date.now();
   const sections = await snapshot(db, capturedAt);
-  const data = archive.parse({ version: 1, schema: 14, capturedAt, keyId: keys.keyId, checksum: await checksum(sections), sections });
+  const data = archive.parse({ version: 1, schema: recoverySchema, capturedAt, keyId: keys.keyId, checksum: await checksum(sections), sections });
   await checkSections(data.sections, keys.secretKey);
   const bytes = encoder.encode(JSON.stringify(data));
   if (bytes.length > limit) throw new Error("D1 archive exceeds 4 MiB");

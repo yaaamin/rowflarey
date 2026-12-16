@@ -175,7 +175,7 @@ details summary { cursor: pointer; }
 .record-hero { font-size: 22px; font-weight: 650; letter-spacing: -0.015em; line-height: 1.25; margin: 0 0 20px; padding-bottom: 14px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .record-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 6px; }
 .record-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; overflow-wrap: anywhere; }
-.record-field .field-label { gap: 6px; flex-wrap: wrap; font-size: 12px; font-weight: 500; color: var(--ink-2); margin-bottom: 4px; }
+.record-field .field-label { gap: 6px; flex-wrap: wrap; font-size: var(--ui-font-size); font-weight: 500; color: var(--ink-2); margin-bottom: 4px; }
 /* Labels beside values on wide dialogs, as in a form. */
 @media (min-width: 769px) {
   .record-field { display: grid; grid-template-columns: minmax(120px, 170px) minmax(0, 1fr); column-gap: 16px; align-items: start; }

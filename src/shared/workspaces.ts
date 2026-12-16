@@ -4,6 +4,7 @@ export interface WorkspaceInfo {
   id: string;
   name: string;
   role: Role;
+  temporary?: boolean;
 }
 
 export interface BaseRow {

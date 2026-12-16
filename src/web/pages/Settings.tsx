@@ -13,8 +13,10 @@ import { AiSettings } from "../ai/AiSettings";
 import { Billing } from "./Billing";
 import { ConnectedAccounts } from "./ConnectedAccounts";
 import { InstanceAuthentication } from "./InstanceAuthentication";
+import { InstanceStorage } from "./InstanceStorage";
 import { InstanceDirectory } from "./InstanceDirectory";
 import { Sessions } from "./Sessions";
+import { ServiceAccounts } from "./ServiceAccounts";
 import { NotificationSettings } from "./NotificationSettings";
 import { NotificationToasts } from "../NotificationBell";
 import { can, roles, type TokenLevel } from "../../shared/permissions";
@@ -30,6 +32,7 @@ const ACCOUNT_TABS = [
 
 const WORKSPACE_TABS = [
   { id: "members", label: "Members", icon: "user2" },
+  { id: "service-accounts", label: "Service accounts", icon: "link" },
   { id: "email", label: "Email sending", icon: "email" },
   { id: "ai", label: "AI services", icon: "sparkle" },
   { id: "billing", label: "Billing", icon: "chart" },
@@ -108,7 +111,7 @@ function AccountSettings({ tab }: { tab: string }) {
           {active === "account" && <NotificationSettings />}
           {active === "account" && <Sessions />}
           {active === "tokens" && <Tokens workspaces={me.workspaces} />}
-          {active === "instance" && me.user.instanceAdmin && <><InstanceAccess /><InstanceAuthentication email={me.user.email} /></>}
+          {active === "instance" && me.user.instanceAdmin && <><InstanceAccess /><InstanceAuthentication email={me.user.email} /><InstanceStorage email={me.user.email} /></>}
           {active === "directory" && me.user.instanceAdmin && <InstanceDirectory oidc={oidc} user={me.user} passwords={passwords} reload={reload} />}
         </main>
       </div>
@@ -119,7 +122,10 @@ function AccountSettings({ tab }: { tab: string }) {
 export function WorkspaceSettings({ ws, tab, meId, billing, onChanged }: {
   ws: WorkspaceInfo; tab: string; meId: string; billing: boolean | undefined; onChanged: () => Promise<void>;
 }) {
-  const tabs = WORKSPACE_TABS.filter(t => t.id !== "billing" || billing);
+  const tabs = WORKSPACE_TABS.filter(t => {
+    if (t.id === "service-accounts") return ws.role === "owner" && !ws.temporary;
+    return t.id !== "billing" || billing;
+  });
   const active = tabs.find(t => t.id === tab)?.id;
   return <div className="settings-main workspace-settings">
     <Link to="/" search={{ ws: ws.id }} className="btn btn-ghost btn-sm"><Icon name="back" size={14} /> Back to bases</Link>
@@ -131,6 +137,7 @@ export function WorkspaceSettings({ ws, tab, meId, billing, onChanged }: {
     </nav>
     {!active && !(tab === "billing" && billing === undefined) && <div className="page-note">This setting is unavailable.</div>}
     {active === "members" && <Members ws={ws} meId={meId} onChanged={onChanged} />}
+    {active === "service-accounts" && <ServiceAccounts workspaceId={ws.id} />}
     {active === "email" && <MailSettings ws={ws} />}
     {active === "ai" && <AiSettings ws={ws} />}
     {active === "billing" && <Billing ws={ws} />}

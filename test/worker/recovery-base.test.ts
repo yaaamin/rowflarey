@@ -96,7 +96,8 @@ it("rejects a different base and rolls back schema and rows on a late catalog fa
   const data = JSON.parse(new TextDecoder().decode(await unseal(key.archiveKey, context, bytes)));
   data.sections.find((s: { name: string }) => s.name.startsWith("l_")).rows = [];
   const encoder = new TextEncoder();
-  data.checksum = await sha256(encoder.encode(JSON.stringify(data.sections)));
+  // Match the format 1 checksum order so restore reaches the catalog check.
+  data.checksum = await sha256(encoder.encode(JSON.stringify(data.sections, ["name", "columns", "rows", "sequence"])));
   const broken = await seal(key.archiveKey, context, encoder.encode(JSON.stringify(data)));
   await inBase("rollback-target", async s => {
     await expect(restoreBase(s, "different", bytes, key)).rejects.toThrow();

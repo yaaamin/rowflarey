@@ -8,7 +8,9 @@ import { toDisplay } from "../../shared/formula";
 import { ROLLUP_FNS, type RollupFn } from "../../shared/rollup";
 import { newChoiceId } from "../../shared/ids";
 import type { BaseClient } from "./client";
-import { Button, FieldIcon, Icon, Popover } from "../ui";
+import { Radio } from "@base-ui/react/radio";
+import { RadioGroup } from "@base-ui/react/radio-group";
+import { Button, Checkbox, FieldIcon, Icon, Popover } from "../ui";
 import { toastError } from "../toast";
 import { isAiOutputType, promptToDisplay, promptToStored } from "../../shared/ai";
 import AiFieldOptions from "../ai/AiFieldOptions";
@@ -173,11 +175,11 @@ function TypeOptions({ client, tableId, type, opts, set, field, linkFields, targ
       return (
         <>
           <input className="input" value={opts.label ?? ""} placeholder="Button label, such as Approve" maxLength={40} onChange={e => set({ label: e.target.value })} aria-label="Button label" />
-          <div className="row" role="radiogroup" aria-label="Button color">
+          <RadioGroup className="row" aria-label="Button color" value={opts.color ?? ""} onValueChange={color => set({ color })}>
             {COLORS.map(c => (
-              <button key={c} type="button" role="radio" aria-checked={opts.color === c} aria-label={c} onClick={() => set({ color: c })} style={{ width: 22, height: 22, borderRadius: 6, background: c, border: opts.color === c ? "2px solid var(--accent)" : "1px solid var(--line-2)", cursor: "pointer" }} />
+              <Radio.Root key={c} value={c} aria-label={c} style={{ width: 22, height: 22, borderRadius: 6, background: c, border: opts.color === c ? "2px solid var(--accent)" : "1px solid var(--line-2)", cursor: "pointer" }} />
             ))}
-          </div>
+          </RadioGroup>
           <Combobox className="input" value={opts.automationId ?? ""} onValueChange={value => set({ automationId: value || undefined })} aria-label="Automation" options={[{ value: "", label: "Choose an automation" }, ...(choices.map(b => ({ value: b.id, label: [(b.name), (b.enabled ? "" : " (off)")].join("") })) ?? [])]} />
           {!choices.length && <p className="muted small">Create an automation with the trigger "When a button is clicked" for this table first.</p>}
         </>
@@ -197,13 +199,13 @@ function TypeOptions({ client, tableId, type, opts, set, field, linkFields, targ
     case "date":
       return (
         <label className="row small">
-          <input type="checkbox" checked={!!opts.includeTime} onChange={e => set({ includeTime: e.target.checked })} /> Include time
+          <Checkbox checked={!!opts.includeTime} onCheckedChange={includeTime => set({ includeTime })} /> Include time
         </label>
       );
     case "user":
       return (
         <label className="row small">
-          <input type="checkbox" checked={!!opts.multiple} onChange={e => set({ multiple: e.target.checked })} /> Allow multiple people
+          <Checkbox checked={!!opts.multiple} onCheckedChange={multiple => set({ multiple })} /> Allow multiple people
         </label>
       );
     case "link":

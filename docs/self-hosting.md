@@ -49,7 +49,7 @@ Set these in the Cloudflare dashboard (your Worker, Settings, Variables and Secr
 | `INSTANCE_ADOPTION_CODE` | secret | Separate private random code (32–512 characters) for [admin adoption and recovery](#adopt-or-recover-instance-admin-access). Leave unset otherwise. |
 | `MODE` | `"selfhost"` (default) or `"cloud"` | Retains the legacy daily system email quota in `cloud` mode. It does not control registration after initialization. |
 | `APP_URL` | `https://your-domain` | Public URL of the instance, used to build absolute links. |
-| `SECRET_KEY` | any long random string | Encrypts the AI service keys, Resend API keys and SMTP passwords that workspace owners save. Without it those credentials cannot be stored. Changing it makes saved credentials unreadable, so owners must enter them again. |
+| `SECRET_KEY` | any long random string | Encrypts saved sign-in settings and workspace credentials. Back up the key separately. Changing or losing the key after activation prevents Rowflare from loading saved sign-in settings. |
 | `EMAIL_FROM` | `automations@your-domain` | Sender address for system email, used with the `EMAIL` binding below. |
 | `MAIL_PROVIDER` | unset, `"resend"` or `"smtp"` | How account emails (email verification, password reset links) are sent when there is no `EMAIL` binding. See "Account emails" below. |
 | `AUTH_EMAIL` | unset or `"code"` | `"code"` replaces passwords with a 6-digit code mailed to the person; needs account email. See "Sign in with an email code" below. |
@@ -75,6 +75,24 @@ The sender domain must be onboarded to Cloudflare Email Service, which is in Bet
 With a way to send email, Rowflare mails a link to confirm the address after sign-up (the app shows "Check your inbox to confirm your email" with "Send again" until it is confirmed; unconfirmed accounts work normally) and offers "Forgot password?" on the login page. Reset links work for one hour and sign out the account's other sessions; confirmation links work for 24 hours. An address gets at most 5 of these emails an hour, and "Forgot password?" answers the same whether or not an account exists.
 
 Rowflare uses the first of these that is set up: the `EMAIL` binding with `EMAIL_FROM` (Cloudflare Email Service, as above), `MAIL_PROVIDER=resend` with `RESEND_API_KEY` and `MAIL_FROM`, or `MAIL_PROVIDER=smtp` with the `SMTP_*` settings and `MAIL_FROM`. Without any of them, the links are not offered and the "Forgot password?" page asks people to contact whoever runs the instance. Accounts that existed before this feature count as confirmed.
+
+### Configure sign-in in the browser
+
+After the initial claim, open **Settings > Instance > Authentication** as an instance administrator. Set a stable random `SECRET_KEY` once at deployment. For sign-in connectors, set `APP_URL` to the public HTTPS origin. For local development, open `http://localhost:5173` or `http://localhost:8787` directly. Provider changes do not require redeployment.
+
+1. Enable password, email code, or both. You can add up to 12 connectors alongside either. Each needs a distinct issuer and button name. Users can choose any enabled method on login, signup and invite pages. Registration policy still applies. Only custom OpenID Connect requires MFA claims. Google and Microsoft sign-ins do not satisfy the deployment MFA policy.
+2. Choose deployment mail, Resend, SMTP or Off. Email codes require working account mail. SMTP supports STARTTLS on port 587 or TLS on port 465. Disable mail only if users do not depend on email links. These settings also apply to password resets, account verification and mention emails. Workspace automation mail stays separate.
+3. Under **Sign-in connectors**, add each provider. Keep the page open while registering the exact redirect URI shown for each connector. Enter the client ID and secret. Do not set deployment `OIDC_*` variables for optional sign-in. Keep outbound network restrictions in place because hostname checks cannot verify DNS destinations.
+   * **Google:** Register a web application. Verified Gmail and Google Workspace addresses can sign in by email. For other addresses, sign in locally first and choose **Settings > Account > Connected accounts > Connect**.
+   * **Microsoft:** Register a web app for a single Entra tenant. Enter its directory ID as a UUID. Use a distinct button name for each tenant. Users must connect Microsoft under **Settings > Account** after local sign-in. Rowflare uses the issuer and subject, never the Microsoft email claim, to identify the account.
+   * **Custom OpenID Connect:** Enter an HTTPS issuer and optional MFA assurance value. Follow the provider requirements under [OpenID Connect with MFA](#openid-connect-with-mfa), but use the redirect URI shown in the editor.
+4. Confirm your current sign-in method and choose **Test and review**. Paste the confirmation sent to your admin email if mail is enabled. Test each new or changed connector in its own tab. For custom OpenID Connect, use your administrator email. Tests do not sign you in or link accounts. Return to the first tab and choose **Activate settings** within five minutes. Removing a connector hides its button but keeps the issuer and subject links if you add the same provider again.
+
+Activation invalidates outstanding sign-in codes and email links. Removing a method or changing the OpenID issuer, client ID or MFA assurance value also ends all browser sessions and revokes personal API tokens. Users with unverified passwords must verify their address or reset their password before using an alternative method. Users without passwords can use **Forgot password?** to set one if password sign-in and mail are enabled. To switch from codes alone to passwords alone, enable both first, confirm a working admin password, then disable codes.
+
+Until activation, the deployment settings below apply. After activation, D1 controls local sign-in. Deployment mail applies only if selected. A deployment with any `OIDC_*` setting still enforces OpenID Connect exclusively and locks the editor.
+
+**Operator recovery.** Keep a secure backup of `SECRET_KEY` and the active `instance_auth` row before changes. Restore the original key if it was lost. If a provider fails and no sign-in works, stop traffic and back up D1. Restore the known working `instance_auth` row with its matching key, or remove that row only after reviewing the deployment defaults and confirming a working admin credential. Clear `instance_auth_drafts`, `sessions`, `api_tokens`, `email_codes` and `email_tokens` before reopening access. Test sign-in privately first. Removing the row can re-enable legacy password access. Do not reuse the initial setup code.
 
 ### Sign in with an email code instead of passwords (optional)
 
@@ -183,7 +201,7 @@ docker compose up -d --build
 
 ### OpenID Connect with MFA
 
-Leave every `OIDC_*` setting empty to keep local sign-in. **Setting any one switches the entire instance to OpenID Connect**, including administrators. A partial configuration can lock everyone out. Test on a copy first and keep deployment access for rollback.
+This section describes deployment enforcement. Leave every `OIDC_*` setting empty to keep local sign-in. **Setting any one switches the entire instance to OpenID Connect**, including administrators. A partial configuration can lock everyone out. Test on a copy first and keep deployment access for rollback.
 
 1. Use a trusted issuer that verifies and controls the email addresses of existing accounts, especially administrators. First login links by verified email; subsequent logins require the same issuer, subject and email. New accounts follow registration and invite rules.
 2. Register a confidential web client with the exact callback `https://your-host/api/auth/oidc/callback`. Require discovery, authorization code flow, PKCE S256, `client_secret_post`, and RS256 or ES256 ID tokens. Request scopes are `openid email`. The ID token must include a verified email, nonce, recent `auth_time` and `mfa` in `amr`. Alternatively set `OIDC_MFA_ACR` to a provider-defined `acr` value that guarantees MFA.

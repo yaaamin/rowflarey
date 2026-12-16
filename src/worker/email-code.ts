@@ -10,6 +10,7 @@ const MAX_TRIES = 5;
 const HOUR = 3_600_000;
 
 export function emailAuthMode(env: Env): "password" | "code" {
+  if (env.instanceAuth) return env.instanceAuth.password ? "password" : "code";
   return env.AUTH_EMAIL === "code" && instanceMailer(env) ? "code" : "password";
 }
 
@@ -34,7 +35,7 @@ export async function issueCode(env: Env, email: string, ip: string | null, now 
        AND (SELECT count(*) FROM email_codes WHERE created_at > ?7) < ?10
      RETURNING id`,
   )
-    .bind(id, email, ip, await sha256(`${email}:${code}`), now + CODE_TTL, now, since, MAILS_PER_HOUR, CODES_PER_IP_HOUR, CODES_PER_HOUR_TOTAL)
+    .bind(id, email, ip, await sha256(`${env.instanceAuth?.revision ?? ""}${email}:${code}`), now + CODE_TTL, now, since, MAILS_PER_HOUR, CODES_PER_IP_HOUR, CODES_PER_HOUR_TOTAL)
     .first();
   if (!row) return null;
   await env.DB.prepare("UPDATE email_codes SET used_at = ? WHERE email = ? AND used_at IS NULL AND id != ?").bind(now, email, id).run();
@@ -50,7 +51,7 @@ export async function checkCode(env: Env, email: string, code: string, now = Dat
   )
     .bind(email, now, MAX_TRIES)
     .first<{ id: string; code_hash: string }>();
-  if (!row || row.code_hash !== (await sha256(`${email}:${code.trim()}`))) return false;
+  if (!row || row.code_hash !== (await sha256(`${env.instanceAuth?.revision ?? ""}${email}:${code.trim()}`))) return false;
   const used = await env.DB.prepare("UPDATE email_codes SET used_at = ? WHERE id = ? AND used_at IS NULL RETURNING id").bind(now, row.id).first();
   return !!used;
 }

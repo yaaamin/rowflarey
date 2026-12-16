@@ -138,8 +138,6 @@ function RecordEditor({ client, view, rowId, onClose, onNavigate, onOpenRecord }
 
   return (
     <Modal
-      animateEntrance
-      animateExit={!dirty && !busy}
       width={1080}
       onClose={close}
       title={

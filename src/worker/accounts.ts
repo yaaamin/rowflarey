@@ -89,6 +89,14 @@ export async function createAccount(env: Env, a: { email: string; name?: string;
   return userId;
 }
 
+/** Do not link a proven address to an unverified password chosen by someone else. */
+export async function requireVerifiedPasswordOwner(env: Env, userId: string) {
+  if (env.instanceAuth && await env.DB.prepare(`SELECT 1 FROM users WHERE id=? AND password_hash IS NOT NULL
+    AND email_verified_at IS NULL`).bind(userId).first()) {
+    throw new HttpError(403, "Verify your password account or reset its password before using another sign-in method.");
+  }
+}
+
 /** Signs in the owner of an email that was just proven (a code, or a sign-in provider), creating the account when sign-up allows it. */
 export async function signInProvenEmail(env: Env, a: { email: string; name?: string; invite?: string }): Promise<{ userId: string; created: boolean }> {
   const email = normalEmail(a.email);
@@ -104,6 +112,7 @@ export async function signInProvenEmail(env: Env, a: { email: string; name?: str
     }
   }
   if (await env.DB.prepare("SELECT 1 FROM suspended_accounts WHERE user_id = ?").bind(row.id).first()) throw new HttpError(403, "Account suspended");
+  await requireVerifiedPasswordOwner(env, row.id);
   if (a.invite) await acceptInvite(env, a.invite, row.id);
   await env.DB.prepare("UPDATE users SET email_verified_at = coalesce(email_verified_at, ?) WHERE id = ?").bind(Date.now(), row.id).run();
   return { userId: row.id, created: false };

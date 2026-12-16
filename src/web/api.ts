@@ -62,6 +62,8 @@ export interface AppConfig {
   accountMail: boolean;
   /** "code": people sign in with their email and a code sent to it; there are no passwords. */
   emailAuth: "password" | "code";
+  /** Email codes are also available alongside passwords. */
+  allowCode?: boolean;
   /** Ways to sign in from the hosting, shown as buttons above the email form. */
   oidc?: boolean;
   signInOptions: { id: string; label: string; url: string }[];

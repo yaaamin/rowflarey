@@ -63,9 +63,10 @@ export async function createSession(env: Env, userId: string): Promise<{ token: 
   const token = randomToken();
   const expires = Date.now() + SESSION_DAYS * 86400000;
   const result = await env.DB.prepare(`INSERT INTO sessions (id, user_id, expires_at)
-    SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = ?)`)
-    .bind(await sha256(token), userId, expires, userId).run();
-  if (!result.meta.changes) throw new HttpError(403, "Account suspended");
+    SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = ?)
+    AND coalesce((SELECT revision FROM instance_auth WHERE id=1), '')=?`)
+    .bind(await sha256(token), userId, expires, userId, env.instanceAuth?.revision ?? "").run();
+  if (!result.meta.changes) throw new HttpError(403, "Account suspended or sign-in settings changed");
   return { token, expires };
 }
 

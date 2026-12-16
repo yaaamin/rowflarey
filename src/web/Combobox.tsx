@@ -14,6 +14,7 @@ export interface ComboboxProps {
   value: string | number;
   onValueChange: (value: string) => void;
   disabled?: boolean;
+  required?: boolean;
   id?: string;
   name?: string;
   className?: string;
@@ -23,7 +24,7 @@ export interface ComboboxProps {
 }
 
 /** Searchable, controlled single-value picker. Empty-string options are real choices. */
-export function Combobox({ options, value, onValueChange, disabled, className = "input", style, ...inputProps }: ComboboxProps) {
+export function Combobox({ options, value, onValueChange, disabled, required, className = "input", style, ...inputProps }: ComboboxProps) {
   const anchor = useRef<HTMLDivElement>(null);
   const items = options.map(option => ({ ...option, value: String(option.value) }));
   const selected = items.find(item => item.value === String(value)) ?? null;
@@ -35,6 +36,7 @@ export function Combobox({ options, value, onValueChange, disabled, className = 
       onValueChange={item => { if (item) onValueChange(item.value); }}
       isItemEqualToValue={(a, b) => a.value === b.value}
       disabled={disabled}
+      required={required}
       autoHighlight
     >
       <div ref={anchor} className={`combobox-control ${className}`} style={style}>

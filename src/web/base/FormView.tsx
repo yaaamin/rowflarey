@@ -4,7 +4,8 @@ import type { Field, FormFieldConfig, FormItem, FormTextBlock, View, ViewConfig 
 import { COMPUTED_TYPES } from "../../shared/types";
 import { del, post } from "../api";
 import { toast, toastError } from "../toast";
-import { Button, confirmDialog, copyText, Icon, Modal, Spinner } from "../ui";
+import { Switch } from "@base-ui/react/switch";
+import { Button, Checkbox, confirmDialog, copyText, DialogPresence, Icon, Modal, Spinner } from "../ui";
 import { formDefinition } from "../../shared/forms";
 import { FormResponse } from "../pages/PublicForm";
 import { FormSettings } from "./FormSettings";
@@ -143,7 +144,7 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
             <label key={f.id} className={"fv-side-item" + (included.has(f.id) ? " on" : "")}>
               <Icon name={f.type} size={14} />
               <span className="grow fv-ellipsis">{f.name}</span>
-              <input type="checkbox" className="fv-switch" checked={included.has(f.id)} disabled={ro} onChange={() => toggle(f)} aria-label={`Include ${f.name}`} />
+              <Switch.Root className="switch" checked={included.has(f.id)} disabled={ro} onCheckedChange={() => toggle(f)} aria-label={`Include ${f.name}`} />
             </label>
           ))}
           {!available.length && <div className="muted small">This table has no fields that can be filled in.</div>}
@@ -159,14 +160,14 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
             <Button small icon="eye" onClick={() => setDialog("preview")}>Preview</Button>
             <Button small icon="link" variant="primary" onClick={() => setDialog("share")}>Share</Button>
           </div>
-          {dialog === "settings" && !ro && <FormSettings form={form} onClose={close} onSave={patch => { save(patch, 0); close(); }} />}
-          {dialog === "preview" && <Modal title="Form preview" onClose={close} width={680}>
+          <DialogPresence>{dialog === "settings" && !ro && <FormSettings form={form} onClose={close} onSave={patch => { save(patch, 0); close(); }} />}</DialogPresence>
+          <DialogPresence>{dialog === "preview" && <Modal title="Form preview" onClose={close} width={680}>
             <div className="fv-response">
               <div className="muted small">Preview only. Answers and files will not be saved.</div>
               <FormResponse form={definition} context={() => ctx} />
             </div>
-          </Modal>}
-          {dialog === "share" && <Modal title="Share form" onClose={close}>
+          </Modal>}</DialogPresence>
+          <DialogPresence>{dialog === "share" && <Modal title="Share form" onClose={close}>
           <section className="fv-share">
             <div className="fv-share-head">
               <Icon name="link" />
@@ -189,7 +190,7 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
               <Button variant="primary" icon="link" disabled={ro || shareBusy || client.info.restricted} onClick={createLink}>Create share link</Button>
             )}
           </section>
-          </Modal>}
+          </Modal>}</DialogPresence>
 
           <section className="card fv-card">
             <div className="fv-accent" style={{ backgroundColor: definition.accent }} />
@@ -229,7 +230,7 @@ export default function FormView({ client, view: viewProp }: { client: BaseClien
                     {ff.required && <span className="fv-req" aria-hidden="true">*</span>}
                     <div className="fv-field-tools">
                       <label className="fv-required">
-                        <input type="checkbox" checked={!!ff.required} disabled={ro} onChange={e => patchItem(f.id, { required: e.target.checked || undefined }, 0)} />
+                        <Checkbox checked={!!ff.required} disabled={ro} onCheckedChange={checked => patchItem(f.id, { required: checked || undefined }, 0)} />
                         Required
                       </label>
                       {itemTools(i, f.name)}

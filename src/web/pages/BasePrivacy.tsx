@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Member } from "../../shared/types";
 import type { BaseRow } from "../../shared/workspaces";
 import { api, get } from "../api";
-import { Button, Modal, Spinner } from "../ui";
+import { Button, Checkbox, Modal, Spinner } from "../ui";
 import { ErrorLine, Submit, useAction } from "./formParts";
 
 interface Access { enterprise?: boolean; restricted: boolean; members: Member[]; userIds: string[] }
@@ -28,12 +28,12 @@ export function BasePrivacy({ base, close, saved }: { base: BaseRow; close: () =
       });
     }}>
       <strong>{base.name}</strong>
-      <label><input type="checkbox" checked={settings.restricted} onChange={e => setSettings({ ...settings, restricted: e.target.checked })} /> Restrict this base</label>
+      <label><Checkbox checked={settings.restricted} onCheckedChange={restricted => setSettings({ ...settings, restricted })} /> Restrict this base</label>
       {settings.enterprise ? <p>The data policy remains active. This allowlist can further restrict readers. It cannot grant full access.</p> : <p>Workspace owners always have access. Other selected members keep their workspace role. Restricting a base pauses public views, forms and incoming webhooks. Removing the restriction reactivates existing links.</p>}
       {settings.restricted && <fieldset className="stack"><legend>Allowed members</legend>
         {settings.members.filter(m => m.role !== "owner").map(m => <label key={m.id}>
-          <input type="checkbox" checked={settings.userIds.includes(m.id)} onChange={e => setSettings({ ...settings,
-            userIds: e.target.checked ? [...settings.userIds, m.id] : settings.userIds.filter(id => id !== m.id),
+          <Checkbox checked={settings.userIds.includes(m.id)} onCheckedChange={checked => setSettings({ ...settings,
+            userIds: checked ? [...settings.userIds, m.id] : settings.userIds.filter(id => id !== m.id),
           })} /> {m.name} · {m.email} · {m.role}
         </label>)}
       </fieldset>}

@@ -8,7 +8,7 @@ import type { Dashboard, Widget, WidgetType } from "../../shared/types";
 import { WIDGET_TYPES } from "../../shared/widgets";
 import { useBase, type BaseClient } from "../base/client";
 import { localDay } from "../base/dates";
-import { Button, Menu, type MenuItem } from "../ui";
+import { Button, DialogPresence, Menu, type MenuItem } from "../ui";
 import { toastError } from "../toast";
 import { PRESET_LABELS, presetRange, type DayRange, type RangePreset } from "./dateRange";
 import { DrillList, type Drill } from "./DrillList";
@@ -147,8 +147,8 @@ export default function DashboardPage({ client, dashboard, onExpand }: { client:
           </ReactGridLayout>
         ))}
       </div>
-      {editingWidget && <WidgetEditor key={editingWidget.id} client={client} dashboardId={dashboard.id} widget={editingWidget} range={range} preset={rangeState.preset} onClose={() => setEditor(null)} />}
-      {drill && <DrillList client={client} drill={drill} onClose={() => setDrill(null)} onOpen={onExpand} />}
+      <DialogPresence>{editingWidget && <WidgetEditor key={editingWidget.id} client={client} dashboardId={dashboard.id} widget={editingWidget} range={range} preset={rangeState.preset} onClose={() => setEditor(null)} />}</DialogPresence>
+      <DialogPresence>{drill && <DrillList client={client} drill={drill} onClose={() => setDrill(null)} onOpen={onExpand} />}</DialogPresence>
       {menu && <Menu anchor={menu.anchor} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );

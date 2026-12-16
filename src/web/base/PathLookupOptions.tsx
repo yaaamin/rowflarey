@@ -1,3 +1,4 @@
+import { Checkbox } from "../ui";
 import { Combobox } from "../Combobox";
 // Field dialog settings for path lookups (target table, direction, target conditions, links used) and for the
 // dependency direction of link fields, which path lookups follow.
@@ -97,10 +98,9 @@ export function PathLookupOptions({ client, tableId, opts, set }: { client: Base
                 const on = !exclude.includes(e.fieldId) && !(e.inverseId && exclude.includes(e.inverseId));
                 return (
                   <label key={e.fieldId} className={"row small" + (on && !used.has(e.fieldId) ? " muted" : "")}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={on}
-                      onChange={ev => set({ excludeLinkFieldIds: ev.target.checked ? exclude.filter(id => id !== e.fieldId && id !== e.inverseId) : [...exclude, e.fieldId] })}
+                      onCheckedChange={checked => set({ excludeLinkFieldIds: checked ? exclude.filter(id => id !== e.fieldId && id !== e.inverseId) : [...exclude, e.fieldId] })}
                     />
                     {e.keys && f?.options.match ? (
                       <>

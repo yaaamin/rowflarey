@@ -4,7 +4,9 @@ This is the approved target for an independent AGPL-3.0-only product. Keep the e
 
 ## Implementation progress
 
-Fourteen of 16 issues await user validation. Issues 14 and 15 are in progress. No issues have been closed. Issue 08 needs benchmark results. Issue 09 needs cache and render measurements. Issue 10 needs frame times and memory measurements. Issue 11 needs comparative screenshots and visual review. Issues 12 and 13 need provider trials.
+The user reported no issues during initial manual testing. The report did not specify which workflows or environments the tests covered.
+
+Fourteen of 16 issues still need issue-specific validation. Issues 14 and 15 are in progress. No issues have been closed. Issue 08 needs benchmark results. Issue 09 needs cache and render measurements. Issue 10 needs frame times and memory measurements. Issue 11 needs comparative screenshots and visual review. Issues 12 and 13 need provider trials.
 
 | Issue | Phase | Status | Changes or planned work |
 | --- | --- | --- | --- |

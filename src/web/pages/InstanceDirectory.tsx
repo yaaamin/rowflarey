@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import type { Member, Role } from "../../shared/types";
 import { get, post, type Me } from "../api";
-import { Button, Modal, Spinner } from "../ui";
+import { Button, DialogPresence, Modal, Spinner } from "../ui";
 import { Combobox } from "../Combobox";
 import { toast, toastError } from "../toast";
 import { ErrorLine, Submit, useAction } from "./formParts";
@@ -97,7 +97,7 @@ export function InstanceDirectory({ user, passwords, oidc, reload }: Props) {
         <div>{event.reason}</div>
       </div>)}
     </section>
-    {change && <ChangeDialog oidc={oidc} change={change} email={user.email} passwords={passwords} close={() => setChange(undefined)} saved={refresh} />}
+    <DialogPresence>{change && <ChangeDialog oidc={oidc} change={change} email={user.email} passwords={passwords} close={() => setChange(undefined)} saved={refresh} />}</DialogPresence>
   </div>;
 }
 

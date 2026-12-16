@@ -9,7 +9,7 @@ import { COMPUTED_TYPES } from "../../shared/types";
 import { BRANCH_OPS, flatSteps, HTTP_METHODS, RECORD_SOURCES, TRIGGER_TYPES, triggerTableId, type AutomationConfig, type BranchCondition, type BranchOp, type DateTrigger, type ScheduleTrigger, type Step, type StepLog, type Trigger } from "../../shared/automations";
 import { FilterEditor } from "../base/FilterEditor";
 import type { BaseClient } from "../base/client";
-import { Button, copyText, Icon } from "../ui";
+import { Button, Checkbox, copyText, Icon } from "../ui";
 import { BRANCH_LABELS, defaultTrigger, localZone, offsetText, scheduleText, schemaLite, STEP_LABELS, TRIGGER_LABELS, variablesFor, WEEKDAYS, withTable } from "./flow";
 import { TemplateInput } from "./TemplateInput";
 import { StepLogView } from "./RunsPanel";
@@ -109,7 +109,7 @@ export function TriggerPanel({ client, config, onChange, webhookUrl }: { client:
           <div className="auto-checks">
             {fields.map(f => (
               <label key={f.id} className="auto-check">
-                <input type="checkbox" checked={!!t.fieldIds?.includes(f.id)} onChange={e => set({ ...t, fieldIds: e.target.checked ? [...(t.fieldIds ?? []), f.id] : (t.fieldIds ?? []).filter(x => x !== f.id) })} /> {f.name}
+                <Checkbox checked={!!t.fieldIds?.includes(f.id)} onCheckedChange={checked => set({ ...t, fieldIds: checked ? [...(t.fieldIds ?? []), f.id] : (t.fieldIds ?? []).filter(x => x !== f.id) })} /> {f.name}
               </label>
             ))}
           </div>
@@ -139,7 +139,7 @@ export function TriggerPanel({ client, config, onChange, webhookUrl }: { client:
         ))}
       {t.type === "button" && (
         <>
-          <label className="auto-check"><input type="checkbox" checked={t.viewerCanRun} onChange={e => set({ ...t, viewerCanRun: e.target.checked })} /> Read-only members can run it</label>
+          <label className="auto-check"><Checkbox checked={t.viewerCanRun} onCheckedChange={viewerCanRun => set({ ...t, viewerCanRun })} /> Read-only members can run it</label>
           <p className="muted small">Add a field of type Button to this table and choose this automation in its settings.</p>
         </>
       )}
@@ -277,7 +277,7 @@ function NotificationRecipients({ client, step, onChange }: { client: BaseClient
     if (!label.toLowerCase().includes(query.trim().toLowerCase())) return null;
     const checked = step[key].includes(id);
     return <label className="row small" key={`${key}:${id}`}>
-      <input type="checkbox" checked={checked} onChange={() => onChange({ ...step, [key]: checked ? step[key].filter(value => value !== id) : [...step[key], id] })} />
+      <Checkbox checked={checked} onCheckedChange={() => onChange({ ...step, [key]: checked ? step[key].filter(value => value !== id) : [...step[key], id] })} />
       <span style={{ overflowWrap: "anywhere" }}>{label}</span>
     </label>;
   };

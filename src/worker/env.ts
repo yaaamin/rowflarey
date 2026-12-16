@@ -41,6 +41,8 @@ export interface Env {
   MAIL_PROVIDER?: string;
   /** "code" signs people in with their email and a 6-digit code sent to it, instead of passwords; needs account email. */
   AUTH_EMAIL?: string;
+  /** Resolved per request, never written to the deployment bindings. */
+  instanceAuth?: import("./instance-auth").ActiveAuth;
   /** Sender address for account emails sent through MAIL_PROVIDER. */
   MAIL_FROM?: string;
   RESEND_API_KEY?: string;

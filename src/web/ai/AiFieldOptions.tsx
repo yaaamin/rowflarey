@@ -7,7 +7,7 @@ import { AI_LIMITS, AI_OUTPUT_TYPES, AI_TEMPLATES, promptToStored, type AiConfig
 import { displayCell } from "../../shared/cells";
 import { newChoiceId } from "../../shared/ids";
 import { type BaseClient, useChannel } from "../base/client";
-import { Button, FieldIcon, Popover, Spinner } from "../ui";
+import { Button, Checkbox, FieldIcon, Popover, Spinner } from "../ui";
 import { Link } from "@tanstack/react-router";
 import { listBaseServices } from "./api";
 
@@ -105,7 +105,7 @@ export default function AiFieldOptions({ client, tableId, field, type, setType, 
             const full = (ai.imageFieldIds?.length ?? 0) >= AI_LIMITS.imageFields;
             return (
               <label key={f.id} className="row small">
-                <input type="checkbox" checked={on} disabled={!on && full} onChange={e => setAi({ imageFieldIds: e.target.checked ? [...(ai.imageFieldIds ?? []), f.id] : (ai.imageFieldIds ?? []).filter(x => x !== f.id) })} /> {f.name}
+                <Checkbox checked={on} disabled={!on && full} onCheckedChange={checked => setAi({ imageFieldIds: checked ? [...(ai.imageFieldIds ?? []), f.id] : (ai.imageFieldIds ?? []).filter(x => x !== f.id) })} /> {f.name}
               </label>
             );
           })}
@@ -113,7 +113,7 @@ export default function AiFieldOptions({ client, tableId, field, type, setType, 
         </div>
       )}
       <label className="row small">
-        <input type="checkbox" checked={ai.autoUpdate !== false} onChange={e => setAi({ autoUpdate: e.target.checked })} /> Update when the fields in the prompt change
+        <Checkbox checked={ai.autoUpdate !== false} onCheckedChange={autoUpdate => setAi({ autoUpdate })} /> Update when the fields in the prompt change
       </label>
       <div className="ai-preview">
         <Button small icon="sparkle" onClick={runPreview} disabled={previewing || firstRow === undefined || !ai.prompt.trim() || !ai.serviceId}>

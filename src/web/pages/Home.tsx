@@ -9,7 +9,7 @@ import { PolicyEditor } from "./PolicyEditor";
 import { BasePrivacy } from "./BasePrivacy";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { productName } from "../../shared/product";
-import { Avatar, Button, confirmDialog, Icon, Logo, Modal, Spinner } from "../ui";
+import { Avatar, Button, confirmDialog, DialogPresence, Icon, initials, Logo, Modal, Spinner } from "../ui";
 import { toastError } from "../toast";
 import { fmtUsage, limitOf, setLimitContext, upgradeTarget } from "../limits";
 import "./pages.css";
@@ -35,14 +35,6 @@ function store(id: string) {
     // Storage may be unavailable (private mode); the choice is simply not remembered.
   }
 }
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(s => s[0]!.toUpperCase())
-    .join("") || "?";
 
 export default function Home({ workspaceId, settingsTab }: { workspaceId?: string; settingsTab?: string }) {
   const navigate = useNavigate();
@@ -156,7 +148,7 @@ export default function Home({ workspaceId, settingsTab }: { workspaceId?: strin
         )}
       </main>
       </div>
-      {creating && (
+      <DialogPresence>{creating && (
         <NameModal
           title="New workspace"
           label="Workspace name"
@@ -169,7 +161,7 @@ export default function Home({ workspaceId, settingsTab }: { workspaceId?: strin
             await selectWs(r.id);
           }}
         />
-      )}
+      )}</DialogPresence>
     </div>
   );
 }
@@ -272,12 +264,12 @@ function Directory({ accountId, ws, config, retry }: { accountId: string; ws: Wo
           {renderList(favoritesList, "Starred bases")}
           {renderList(otherBases, favoritesList.length ? "Other bases" : "Bases")}
         </>}
-      {modal && "newBase" in modal && config && <NewBaseModal ws={ws} config={config} initialChoice={modal.newBase} onClose={() => setModal(null)} />}
-      {modal && "reader" in modal && <Reader base={modal.reader} close={() => setModal(null)} />}
-      {modal && "policy" in modal && <PolicyEditor base={modal.policy} close={() => setModal(null)} saved={retry} />}
-      {modal && "access" in modal && <BasePrivacy base={modal.access} close={() => setModal(null)} saved={restricted =>
-        setBases(list => list?.map(b => b.id === modal.access.id ? { ...b, restricted } : b) ?? null)} />}
-      {modal && "rename" in modal && (
+      <DialogPresence>{modal && "newBase" in modal && config && <NewBaseModal ws={ws} config={config} initialChoice={modal.newBase} onClose={() => setModal(null)} />}</DialogPresence>
+      <DialogPresence>{modal && "reader" in modal && <Reader base={modal.reader} close={() => setModal(null)} />}</DialogPresence>
+      <DialogPresence>{modal && "policy" in modal && <PolicyEditor base={modal.policy} close={() => setModal(null)} saved={retry} />}</DialogPresence>
+      <DialogPresence>{modal && "access" in modal && <BasePrivacy base={modal.access} close={() => setModal(null)} saved={restricted =>
+        setBases(list => list?.map(b => b.id === modal.access.id ? { ...b, restricted } : b) ?? null)} />}</DialogPresence>
+      <DialogPresence>{modal && "rename" in modal && (
         <NameModal
           title="Rename base"
           label="Base name"
@@ -289,7 +281,7 @@ function Directory({ accountId, ws, config, retry }: { accountId: string; ws: Wo
             setBases(list => list?.map(x => (x.id === modal.rename.id ? { ...x, name } : x)) ?? null);
           }}
         />
-      )}
+      )}</DialogPresence>
     </div>
   );
 }

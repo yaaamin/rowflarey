@@ -4,7 +4,7 @@ import { decryptSecret } from "../secrets";
 import { seal, sha256, unseal, type RecoveryKeys } from "./crypto";
 export type { RecoveryKeys } from "./crypto";
 
-// Format 1, migrations 0001 through 0012. Keep parents before children. Never
+// Format 1, migrations 0001 through 0014. Keep parents before children. Never
 // take SQL, table names or column names from the archive.
 export const columns = {
   instance_settings: "id,setup_completed_at,signup_policy",
@@ -32,18 +32,20 @@ export const columns = {
   enterprise_members: "base_id,workspace_id,user_id,group_id",
   enterprise_events: "id,actor_id,action,base_id,occurred_at",
   notification_settings: "user_id,email_mentions,updated_at",
+  instance_auth: "id,revision,secret_enc",
+  instance_auth_audit: "id,actor,changed_at,methods",
 };
 export const tables = Object.keys(columns) as (keyof typeof columns)[];
-export const excluded = ["sessions", "strong_sessions", "workspace_grants", "api_tokens", "strong_tokens", "token_policies",
+export const excluded = ["instance_auth_drafts", "sessions", "strong_sessions", "workspace_grants", "api_tokens", "strong_tokens", "token_policies",
   "email_tokens", "email_codes", "invites", "shares", "notifications"];
 const limit = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
 const format = "rowflare:d1:1";
 const cell = z.union([z.string(), z.int(), z.null()]);
 const archive = z.strictObject({
-  version: z.literal(1), schema: z.literal(12), capturedAt: z.int().positive(),
+  version: z.literal(1), schema: z.union([z.literal(12), z.literal(14)]), capturedAt: z.int().positive(),
   keyId: z.string().min(1).max(128), checksum: z.string().length(64),
-  sections: z.array(z.strictObject({ name: z.string(), count: z.int().nonnegative(), rows: z.array(z.array(cell)) })).length(tables.length),
+  sections: z.array(z.strictObject({ name: z.string(), count: z.int().nonnegative(), rows: z.array(z.array(cell)) })).max(tables.length),
 });
 type Sections = z.infer<typeof archive>["sections"];
 function checksum(sections: Sections) {
@@ -109,7 +111,7 @@ export async function checkRows(name: keyof typeof columns, rows: Sections[numbe
 export async function exportControlPlane(db: D1Database, keys: RecoveryKeys) {
   const capturedAt = Date.now();
   const sections = await snapshot(db, capturedAt);
-  const data = archive.parse({ version: 1, schema: 12, capturedAt, keyId: keys.keyId, checksum: await checksum(sections), sections });
+  const data = archive.parse({ version: 1, schema: 14, capturedAt, keyId: keys.keyId, checksum: await checksum(sections), sections });
   await checkSections(data.sections, keys.secretKey);
   const bytes = encoder.encode(JSON.stringify(data));
   if (bytes.length > limit) throw new Error("D1 archive exceeds 4 MiB");
@@ -126,6 +128,11 @@ export async function restoreControlPlane(db: D1Database, bytes: Uint8Array, key
   const plain = await unseal(keys.archiveKey, format, bytes);
   const data = archive.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plain)));
   if (data.keyId !== keys.keyId || await checksum(data.sections) !== data.checksum) throw new Error("D1 manifest mismatch");
+  const legacy = data.schema === 12;
+  if (data.sections.length !== tables.length - (legacy ? 2 : 0)) throw new Error("Invalid D1 section count");
+  if (legacy) {
+    for (const name of tables.slice(-2)) data.sections.push({ name, count: 0, rows: [] });
+  }
   await checkSections(data.sections, keys.secretKey);
 
   // The singleton CHECK(id = 1) aborts the entire batch on a nonempty target.
@@ -141,7 +148,7 @@ export async function restoreControlPlane(db: D1Database, bytes: Uint8Array, key
   }
   await db.batch(statements);
   const restored = await snapshot(db, data.capturedAt, true);
-  if (await checksum(restored) !== data.checksum) throw new Error("D1 readback mismatch. Discard the target.");
+  if (await checksum(restored) !== await checksum(data.sections)) throw new Error("D1 readback mismatch. Discard the target.");
   const { sections, ...manifest } = data;
   return { ...manifest, counts: Object.fromEntries(sections.map(s => [s.name, s.count])) };
 }

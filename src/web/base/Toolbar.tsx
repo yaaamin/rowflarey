@@ -5,7 +5,7 @@ import { isDateField, isNumberField, type FilterSpec, type GroupLevel, type Sort
 import { type BaseClient, useChannel } from "./client";
 import { del, get, post } from "../api";
 import { toast, toastError } from "../toast";
-import { Button, confirmDialog, copyText, FieldIcon, Icon, Popover, Spinner } from "../ui";
+import { Button, Checkbox, confirmDialog, copyText, FieldIcon, Icon, Popover, Spinner } from "../ui";
 import { FilterEditor } from "./FilterEditor";
 import { usePreference } from "../preferences";
 
@@ -185,7 +185,7 @@ function HidePanel({ client, view, anchor, onClose }: { client: BaseClient; view
       <div className="toggle-list">
         {list.map(f => (
           <label key={f.id} className="toggle-row">
-            <input type="checkbox" checked={!hidden.has(f.id)} onChange={e => set(e.target.checked ? [...hidden].filter(id => id !== f.id) : [...hidden, f.id])} />
+            <Checkbox checked={!hidden.has(f.id)} onCheckedChange={checked => set(checked ? [...hidden].filter(id => id !== f.id) : [...hidden, f.id])} />
             <FieldIcon type={f.type} />
             <span className="grow">{f.name}</span>
           </label>

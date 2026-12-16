@@ -8,7 +8,7 @@ import FieldDialog from "./FieldDialog";
 import RecordModal from "./RecordModal";
 import { ImportAirtable, ImportCsv } from "./Imports";
 import { productName } from "../../shared/product";
-import { Avatar, Button, Icon, Logo, Menu, Spinner, type MenuItem } from "../ui";
+import { Avatar, Button, DialogPresence, Icon, initials, Logo, Menu, Spinner, type MenuItem } from "../ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useWorkspaceUrl } from "./useWorkspaceUrl";
 import { workspaceRoute } from "../router";
@@ -330,7 +330,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
     <div className="base-page" style={{ ["--base-color" as string]: client.info.base.color }}>
       <header className="base-header">
         <Link to="/" search={{ ws: client.info.base.workspace_id }} className="icon-btn home-btn" aria-label="Workspace bases"><Logo size={20} /></Link>
-        <span className="base-tile" aria-hidden="true"><Icon name="table" size={15} /></span>
+        <span className="base-tile" aria-hidden="true">{initials(baseName)}</span>
         <input
           className="base-name"
           value={baseName}
@@ -496,12 +496,12 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         </div>
       )}
 
-      {expanded !== null && view && <RecordModal client={client} view={view} rowId={expanded} onClose={() => setExpanded(null)} onNavigate={setExpanded} onOpenRecord={(tableId, id) => setDashRecord({ tableId, id })} />}
+      <DialogPresence>{expanded !== null && view && <RecordModal client={client} view={view} rowId={expanded} onClose={() => setExpanded(null)} onNavigate={setExpanded} onOpenRecord={(tableId, id) => setDashRecord({ tableId, id })} />}</DialogPresence>
       {/* Records opened from another record or a dashboard stack on top. */}
-      {dashRecord && client.viewsOf(dashRecord.tableId)[0] && (
+      <DialogPresence>{dashRecord && client.viewsOf(dashRecord.tableId)[0] && (
         <RecordModal client={client} view={client.viewsOf(dashRecord.tableId)[0]} rowId={dashRecord.id} onClose={() => setDashRecord(null)} onNavigate={id => setDashRecord({ ...dashRecord, id })} onOpenRecord={(tableId, id) => setDashRecord({ tableId, id })} />
-      )}
-      {fieldDialog && table && (
+      )}</DialogPresence>
+      <DialogPresence>{fieldDialog && table && (
         <FieldDialog
           client={client}
           tableId={table.id}
@@ -511,10 +511,10 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
           position={fieldDialog.position}
           onClose={() => setFieldDialog(null)}
         />
-      )}
+      )}</DialogPresence>
       {menu && <Menu anchor={menu.anchor} items={menu.items} onClose={() => setMenu(null)} />}
-      {client.canEditSchema && dialog === "csv" && <ImportCsv client={client} onClose={() => setDialog(null)} />}
-      {client.canEditSchema && dialog === "airtable" && <ImportAirtable client={client} onClose={() => { setDialog(null); void navigate({ to: ".", search: prev => ({ ...prev, import: undefined }), replace: true }); }} />}
+      <DialogPresence>{client.canEditSchema && dialog === "csv" && <ImportCsv client={client} onClose={() => setDialog(null)} />}</DialogPresence>
+      <DialogPresence>{client.canEditSchema && dialog === "airtable" && <ImportAirtable client={client} onClose={() => { setDialog(null); void navigate({ to: ".", search: prev => ({ ...prev, import: undefined }), replace: true }); }} />}</DialogPresence>
       <ToastOnJobs client={client} />
     </div>
   );

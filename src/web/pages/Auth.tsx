@@ -264,6 +264,18 @@ export function Setup() {
   );
 }
 
+function EmailChoice({ config, children, onDone }: { config: AppConfig; children: ReactNode; onDone: () => void }) {
+  const [code, setCode] = useState(false);
+  if (!config.allowCode) return <>{children}</>;
+  return <>
+    <div className="auth-tabs">
+      <button type="button" className="auth-tab" aria-selected={!code} onClick={() => setCode(false)}>Password</button>
+      <button type="button" className="auth-tab" aria-selected={code} onClick={() => setCode(true)}>Email code</button>
+    </div>
+    {code ? <CodeForm onDone={onDone} /> : children}
+  </>;
+}
+
 export function Login() {
   const config = useConfig();
   const { next, error: errorCode } = useAuthSearch();
@@ -279,7 +291,9 @@ export function Login() {
     >
       {error && <div className="page-err auth-error" role="alert">{error}</div>}
       <SignInOptions config={config} next={next} />
-      <LoginForm onDone={() => router.navigate({ href: next })} />
+      <EmailChoice config={config} onDone={() => router.navigate({ href: next })}>
+        <LoginForm onDone={() => router.navigate({ href: next })} />
+      </EmailChoice>
     </Shell>
   );
 }
@@ -306,7 +320,9 @@ export function Signup() {
       foot={<span>Already have an account? <Link to="/login" className="text-link">Log in</Link></span>}
     >
       <SignInOptions config={config} next={next} />
-      <SignupForm onDone={() => router.navigate({ href: next })} />
+      <EmailChoice config={config} onDone={() => router.navigate({ href: next })}>
+        <SignupForm onDone={() => router.navigate({ href: next })} />
+      </EmailChoice>
     </Shell>
   );
 }
@@ -318,7 +334,7 @@ export function Invite({ inviteId }: { inviteId: string }) {
   const [invite, setInvite] = useState<{ workspace: string; workspaceId: string; role: Role } | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"signup" | "login">("signup");
+  const [tab, setTab] = useState<"signup" | "login" | "code">("signup");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     Promise.all([get(`/api/invites/${encodeURIComponent(inviteId)}`), get<Me>("/api/auth/me")])
@@ -376,8 +392,9 @@ export function Invite({ inviteId }: { inviteId: string }) {
       <div className="auth-tabs" role="tablist">
         <button type="button" role="tab" className="auth-tab" aria-selected={tab === "signup"} onClick={() => setTab("signup")}>Sign up</button>
         <button type="button" role="tab" className="auth-tab" aria-selected={tab === "login"} onClick={() => setTab("login")}>Log in</button>
+        {config.allowCode && <button type="button" role="tab" className="auth-tab" aria-selected={tab === "code"} onClick={() => setTab("code")}>Email code</button>}
       </div>
-      {tab === "signup" ? <SignupForm key="s" invite={inviteId} onDone={done} submitText="Create account and join" /> : <LoginForm key="l" invite={inviteId} onDone={done} submitText="Log in and join" />}
+      {tab === "code" ? <CodeForm invite={inviteId} onDone={done} /> : tab === "signup" ? <SignupForm key="s" invite={inviteId} onDone={done} submitText="Create account and join" /> : <LoginForm key="l" invite={inviteId} onDone={done} submitText="Log in and join" />}
     </Shell>
   );
 }

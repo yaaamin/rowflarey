@@ -11,6 +11,7 @@ import { privacy } from "./modules/workspaces/privacy";
 import type { Env } from "./env";
 import { attachments, deleteBaseFiles, fileName, readAttachment } from "./attachments";
 import { oidc } from "./oidc";
+import { authSettings, resolveAuth } from "./instance-auth";
 import { enterprise } from "./modules/workspaces/enterprise";
 import { authenticate, strongProvider, clearCookie, hashPassword, randomToken, sha256, verifyPassword, type User } from "./auth";
 import { requireUser } from "./access";
@@ -74,6 +75,7 @@ app.use("/api/*", async (c, next) => {
   }
   useDevHosting(c.env);
   await ensureSchema(c.env);
+  if (/^\/api\/(config|auth|admin\/instance)(\/|$)/.test(c.req.path)) c.env = await resolveAuth(c.env);
   const secret = serviceSecret(c);
   if (secret && !c.req.path.startsWith("/api/v1/")) throw new HttpError(403, "Service accounts require REST v1");
   const auth = secret ? await serviceAuth(c.env, secret) : await authenticate(c.env, c.req.raw);
@@ -134,8 +136,13 @@ app.get("/api/config", async c => {
     billing: !!hosting().billing,
     accountMail: !!instanceMailer(c.env),
     emailAuth: emailAuthMode(c.env),
+    ...(c.env.instanceAuth?.code && c.env.instanceAuth.password ? { allowCode: true } : {}),
     ...(strongProvider(c.env) ? { oidc: true } : {}),
-    signInOptions: strongProvider(c.env) ? [{ id: "oidc", label: "Sign in with OpenID Connect", url: "/api/auth/oidc/start" }] : hosting().signInOptions?.(c.env) ?? [],
+    signInOptions: [
+      ...(strongProvider(c.env) ? [{ id: "oidc", label: "Sign in with OpenID Connect", url: "/api/auth/oidc/start" }] : []),
+      ...(c.env.instanceAuth?.connectors ?? []).map(item => ({ id: `oidc-${item.id}`, label: `Sign in with ${item.label}`, url: `/api/auth/oidc/start?connector=${item.id}` })),
+      ...(strongProvider(c.env) ? [] : hosting().signInOptions?.(c.env) ?? []),
+    ],
     templates: TEMPLATES,
   });
 });
@@ -187,11 +194,13 @@ app.patch("/api/admin/instance/settings", async c => {
   return c.json({ signupPolicy });
 });
 
+app.route("/api/admin/instance/authentication", authSettings);
 app.route("/api/admin/instance", administration);
 
-/** Password routes exist only in password mode, the code routes only in code mode. */
 function requireEmailAuth(c: AppContext, mode: "password" | "code") {
-  if (strongProvider(c.env) || emailAuthMode(c.env) !== mode) throw new HttpError(404, "Not found");
+  const allowed = c.env.instanceAuth?.[mode] ?? (emailAuthMode(c.env) === mode);
+  if (strongProvider(c.env) || !allowed) throw new HttpError(404, "Not found");
+  if (mode === "code" && !instanceMailer(c.env)) throw new HttpError(503, "Account mail is unavailable");
 }
 
 app.post("/api/auth/code", async c => {

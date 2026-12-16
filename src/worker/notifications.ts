@@ -2,6 +2,7 @@
 // (the account mailer). Workspace mail stays reserved for automation steps.
 import { Hono } from "hono";
 import { HttpError, requireUser, type AppContext, type BaseStub, type Vars } from "./access";
+import { resolveAuth } from "./instance-auth";
 import { instanceMailer, type AccountMail } from "./account-mail";
 import type { Env } from "./env";
 import type { NotificationRequest } from "./auto/types";
@@ -102,7 +103,7 @@ export async function deliverMentions(env: Env, d: MentionDelivery): Promise<str
   const delivered = inserted.flatMap(r => (r.results as { user_id: string }[]).map(x => x.user_id));
   if (!delivered.length) return [];
   await d.stub.notifyUsers(delivered);
-  const mailer = instanceMailer(env);
+  const mailer = instanceMailer(await resolveAuth(env));
   if (mailer) {
     const link = `${d.origin}/base/${encodeURIComponent(base.id)}/${encodeURIComponent(comment.tableId)}?record=${comment.rowId}`;
     d.waitUntil(sendMentionEmails(env, mailer, delivered, { base, comment, recordTitle: change.recordTitle, actorName: d.actor.name, excerpt, link, now }));
@@ -215,7 +216,7 @@ notificationRoutes.get("/notifications/settings", async c => {
   const user = sessionUser(c);
   const row = await c.env.DB.prepare(`SELECT coalesce(s.email_mentions, 1) email_mentions, u.email_verified_at IS NOT NULL verified
     FROM users u LEFT JOIN notification_settings s ON s.user_id = u.id WHERE u.id = ?`).bind(user.id).first<{ email_mentions: number; verified: number }>();
-  return c.json({ emailMentions: !!row?.email_mentions, emailAvailable: !!instanceMailer(c.env), emailVerified: !!row?.verified });
+  return c.json({ emailMentions: !!row?.email_mentions, emailAvailable: !!instanceMailer(await resolveAuth(c.env)), emailVerified: !!row?.verified });
 });
 
 notificationRoutes.put("/notifications/settings", async c => {

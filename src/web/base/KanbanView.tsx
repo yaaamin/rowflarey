@@ -5,7 +5,7 @@ import type { Field, View } from "../../shared/types";
 import { COLORS } from "../../shared/types";
 import { toast, toastError } from "../toast";
 import { usePreference } from "../preferences";
-import { Button, Empty, Icon, Menu, Spinner, type MenuItem } from "../ui";
+import { Button, Checkbox, Empty, Icon, Menu, Spinner, type MenuItem } from "../ui";
 import { type BaseClient, useRecords } from "./client";
 import { CardSettings, RecordCard, cardFields, coverField } from "./cards";
 import { Chip } from "./editors";
@@ -127,7 +127,7 @@ function BoardSettings({ client, view, anchor, onClose }: { client: BaseClient; 
   return (
     <CardSettings client={client} view={view} anchor={anchor} onClose={onClose} exclude={view.config.groupFieldId ? [view.config.groupFieldId] : []}>
       <label className="toggle-row">
-        <input type="checkbox" checked={titles === "full"} onChange={e => setTitles(e.target.checked ? "full" : "short")} />
+        <Checkbox checked={titles === "full"} onCheckedChange={checked => setTitles(checked ? "full" : "short")} />
         Show full titles on this device
       </label>
       <label className="field-label">Group by</label>

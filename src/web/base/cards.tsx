@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { VisibilityActions } from "./Toolbar";
 import type { Attachment, Field, Row, View } from "../../shared/types";
 import { fileUrl } from "../api";
-import { Icon, Popover } from "../ui";
+import { Checkbox, Icon, Popover } from "../ui";
 import { type BaseClient, primaryText } from "./client";
 import { CellDisplay, isImage } from "./editors";
 
@@ -147,7 +147,7 @@ function CardVisibility({ client, view, exclude, onClose }: { client: BaseClient
         {list.length === 0 && <div className="muted small">No other fields</div>}
         {list.map(f => (
           <label key={f.id} className="kb-settings-field">
-            <input type="checkbox" checked={!hidden.has(f.id)} disabled={!client.writable} onChange={() => toggle(f.id)} />
+            <Checkbox checked={!hidden.has(f.id)} disabled={!client.writable} onCheckedChange={() => toggle(f.id)} />
             <Icon name={f.type} size={14} />
             <span className="grow">{f.name}</span>
           </label>

@@ -140,7 +140,17 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .textarea { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.45; }
 label.field-label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
 .checkbox-edit { display: inline-flex; align-items: center; height: 34px; }
-.checkbox-edit input { width: 18px; height: 18px; accent-color: var(--accent); }
+.choice-box, .choice-radio { display: inline-grid; place-items: center; flex: none; vertical-align: middle; width: 18px; height: 18px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--panel); color: white; line-height: 0; cursor: pointer; }
+.choice-box[data-checked], .choice-radio[data-checked] { background: var(--accent); border-color: var(--accent); }
+.choice-box[data-disabled], .choice-radio[data-disabled] { opacity: .5; cursor: not-allowed; }
+.choice-box svg { stroke-width: 3; }
+.choice-radio { border-radius: 50%; }
+.choice-radio[data-checked]::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.switch { display: inline-block; flex: none; position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--line-2); cursor: pointer; transition: background 0.15s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: transform 0.15s; }
+.switch[data-checked] { background: var(--accent); }
+.switch[data-checked]::after { transform: translateX(12px); }
+.switch[data-disabled] { opacity: 0.5; cursor: default; }
 .err { color: var(--danger); font-size: 13px; }
 
 /* chips */
@@ -186,18 +196,28 @@ label.field-label { display: block; font-size: 12px; font-weight: 600; color: va
 .modal-body { padding: 16px; overflow: auto; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 
-/* Opt-in dialogs only. CSS owns each frame; exit motion is separately opt-in.
-   Animate the backdrop color on a separate layer, not the content's ancestor,
-   so the dialog and its text don't receive two overlapping opacity fades. */
+/* Fade the scrim separately so the popup text only fades once. */
 .modal-entrance { background: transparent; isolation: isolate; }
-.modal-entrance::before { content: ""; position: fixed; inset: 0; z-index: -1; background: rgba(29, 27, 25, 0.35); pointer-events: none; opacity: 1; transition: opacity 250ms var(--ease-out); }
-.modal-entrance > .modal { opacity: 1; transform: scale(1); transform-origin: center; transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out); }
+.modal-entrance::before { content: ""; position: fixed; inset: 0; z-index: -1; background: rgba(29, 27, 25, 0.35); pointer-events: none; opacity: 1; transition: opacity 200ms var(--ease-out); }
+.modal-entrance > .modal, .notif-popover, .field-dialog, .dash-editor {
+  opacity: 1;
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+}
+.notif-popover, .field-dialog { transition-duration: 175ms; }
 @starting-style {
   .modal-entrance::before { opacity: 0; }
-  .modal-entrance > .modal { opacity: 0; transform: scale(0.96); }
+  .modal-entrance > .modal, .notif-popover, .field-dialog { opacity: 0; transform: scale(0.97); }
+  .dash-editor { opacity: 0; transform: translateX(8px); }
 }
-.modal-entrance[data-closing="true"]::before { opacity: 0; transition-duration: 200ms; }
-.modal-entrance[data-closing="true"] > .modal { opacity: 0; transform: scale(0.96); transition-duration: 200ms; pointer-events: none; }
+/* DialogPresence releases the closing content after 125ms. */
+.modal-entrance[data-closing="true"] { pointer-events: none; }
+.modal-entrance[data-closing="true"]::before { opacity: 0; transition-duration: 125ms; }
+.modal-entrance[data-closing="true"] > .modal, .notif-popover[inert], .field-dialog[inert], .dash-editor[inert] {
+  opacity: 0; transform: scale(0.97); transition-duration: 125ms; pointer-events: none;
+}
+.dash-editor[inert] { transform: translateX(8px); }
+:root[data-keyboard] :is(.modal, .notif-popover, .field-dialog, .dash-editor),
+:root[data-keyboard] .modal-entrance::before { transition: none; }
 
 /* toasts */
 .toasts { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 2000; display: flex; flex-direction: column; gap: 8px; align-items: center; }
@@ -225,9 +245,10 @@ label.field-label { display: block; font-size: 12px; font-weight: 600; color: va
 
 /* Keep the explanatory fade, without translation or scaling. */
 @media (prefers-reduced-motion: reduce) {
-  .modal-entrance > .modal, .modal-entrance[data-closing="true"] > .modal, .toast { transform: none; transition-property: opacity; }
+  .modal-entrance::before, .modal-entrance > .modal, .notif-popover, .field-dialog, .dash-editor { transition: opacity 125ms var(--ease-out); }
+  .modal-entrance[data-closing="true"] > .modal, .notif-popover[inert], .field-dialog[inert], .dash-editor[inert], .toast { transform: none; transition-property: opacity; }
   @starting-style {
-    .modal-entrance > .modal, .toast { transform: none; }
+    .modal-entrance > .modal, .notif-popover, .field-dialog, .dash-editor, .toast { transform: none; }
   }
 }
 

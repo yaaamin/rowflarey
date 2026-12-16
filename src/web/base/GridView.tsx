@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Combobox } from "../Combobox";
 import { Button, Popover } from "../ui";
 import type { View } from "../../shared/types";
 import { COMPUTED_TYPES } from "../../shared/types";
@@ -115,10 +116,10 @@ export default function GridView({ toolbar, ...props }: GridProps & { toolbar: H
         <button className="btn btn-sm" onClick={() => {
           if (number.current?.reportValidity()) void grid.resolve([number.current.valueAsNumber - 1]).then(([id]) => toggleExcluded(id), toastError);
         }}>Toggle record exclusion</button>
-        <select aria-label="Field to clear" value={fieldId} onChange={e => setField(e.target.value)}>
-          <option value="">Choose field</option>
-          {writable.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-        </select>
+        <Combobox aria-label="Field to clear" value={fieldId} onValueChange={setField} options={[
+          { value: "", label: "Choose field" },
+          ...writable.map(f => ({ value: f.id, label: f.name })),
+        ]} />
         <button className="btn btn-sm" disabled={busy || !field || total === excluded.size} onClick={clearField}>Clear field</button>
         <button className="btn btn-sm" onClick={() => select(undefined)}>Cancel selection</button>
       </> : <button className="btn btn-sm" disabled={!state?.total || state.loading || grid.signal.aborted} onClick={() => select({ grid, excluded: new Set(), filters: view.config.filters, search })}>Select all matching</button>)}

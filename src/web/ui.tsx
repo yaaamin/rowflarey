@@ -1,6 +1,7 @@
 // Small UI primitives shared by every screen.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Checkbox as BaseCheckbox } from "@base-ui/react/checkbox";
 import { Dialog } from "@base-ui/react/dialog";
 import { dismiss, useToasts } from "./toast";
 import type { FieldType } from "../shared/types";
@@ -79,6 +80,18 @@ export function Icon({ name, size = 16, className }: { name: string; size?: numb
   );
 }
 
+export function Checkbox({ autoFocus, ...props }: BaseCheckbox.Root.Props) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (autoFocus) ref.current?.focus();
+  }, [autoFocus]);
+  return (
+    <BaseCheckbox.Root ref={ref} className="choice-box" {...props}>
+      <BaseCheckbox.Indicator><Icon name="check" size={14} /></BaseCheckbox.Indicator>
+    </BaseCheckbox.Root>
+  );
+}
+
 export function FieldIcon({ type, size = 14 }: { type: FieldType; size?: number }) {
   return <Icon name={type} size={size} />;
 }
@@ -100,49 +113,62 @@ export function Button(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { 
 /** Open modals, newest last: Escape closes only the one on top (a record opened from another record). */
 const openModals: object[] = [];
 
-/** Motion is opt-in; changing the record inside an open dialog stays instant. */
-export function Modal({ title, onClose, children, width = 560, footer, animateEntrance = false, animateExit = false }: { title?: ReactNode; onClose: () => void; children: ReactNode; width?: number; footer?: ReactNode; animateEntrance?: boolean; animateExit?: boolean }) {
+const Closing = createContext(false);
+export const useDialogClosing = () => useContext(Closing);
+
+/** Retain the last dialog only after its owner accepts dismissal, including Save and Cancel. */
+export function DialogPresence({ children }: { children: ReactNode }) {
+  const [last, setLast] = useState<ReactNode>(null);
+  const [instance, setInstance] = useState(0);
+  const closing = !children && !!last;
+  useLayoutEffect(() => {
+    if (children) setLast(<Closing.Provider key={instance} value={true}>{children}</Closing.Provider>);
+  }, [children, instance]);
+  useLayoutEffect(() => {
+    if (!closing) return;
+    // Keep the exiting instance intact, but never reuse its draft on a rapid reopen.
+    setInstance(n => n + 1);
+    if (document.documentElement.hasAttribute("data-keyboard")) {
+      setLast(null);
+      return;
+    }
+    // Match the CSS exit duration even if the browser skips transitionend.
+    const timer = window.setTimeout(() => setLast(null), 125);
+    return () => window.clearTimeout(timer);
+  }, [closing]);
+  return children ? <Closing.Provider key={instance} value={false}>{children}</Closing.Provider> : last;
+}
+
+export function Modal({ title, onClose, children, width = 560, footer }: { title?: ReactNode; onClose: () => void; children: ReactNode; width?: number; footer?: ReactNode }) {
   const [self] = useState(() => ({}));
   const popup = useRef<HTMLDivElement>(null);
   const [opener] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
-  const [closing, setClosing] = useState(false);
-  const closeRef = useRef(onClose);
-  useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
+  const closing = useDialogClosing();
   useEffect(() => {
-    if (!closing) return;
-    // One cleanup timer, not an animation loop. Also works when transitions
-    // are disabled or the browser doesn't emit transitionend.
-    const timer = window.setTimeout(() => closeRef.current(), 200);
-    return () => window.clearTimeout(timer);
-  }, [closing]);
-  const requestClose = () => {
     if (closing) return;
-    if (animateExit) setClosing(true);
-    else onClose();
-  };
-  useEffect(() => {
     openModals.push(self);
     return () => void openModals.splice(openModals.indexOf(self), 1);
-  }, [self]);
+  }, [self, closing]);
   useEffect(() => {
+    if (closing) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("[data-combobox-popup], .popover") && openModals[openModals.length - 1] === self) {
+      if (e.key === "Escape" && !document.querySelector("[data-combobox-popup], .popover:not([inert])") && openModals[openModals.length - 1] === self) {
         e.stopPropagation();
         onClose();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, self]);
-  return <Dialog.Root open modal="trap-focus" disablePointerDismissal>
+  }, [onClose, self, closing]);
+  return <Dialog.Root open={!closing} modal="trap-focus" disablePointerDismissal>
     <Dialog.Portal>
-    <div className={"modal-backdrop" + (animateEntrance ? " modal-entrance" : "")} data-closing={closing} onMouseDown={e => e.target === e.currentTarget && requestClose()}>
+    <div className="modal-backdrop modal-entrance" data-closing={closing} onMouseDown={e => !closing && e.target === e.currentTarget && onClose()}>
       <Dialog.Popup className="modal" style={{ width }} aria-modal="true" finalFocus={() => opener?.isConnected ? opener : true}
         ref={popup} initialFocus={() => !popup.current?.contains(document.activeElement)} {...(closing ? { inert: "" } : {})}>
         {title !== undefined && (
           <div className="modal-head">
             <Dialog.Title render={<div />} className="modal-title">{title}</Dialog.Title>
-            <Dialog.Close className="icon-btn" onClick={requestClose} aria-label="Close">
+            <Dialog.Close className="icon-btn" onClick={onClose} aria-label="Close">
               <Icon name="x" />
             </Dialog.Close>
           </div>
@@ -165,8 +191,9 @@ export function Popover({ anchor, onClose, children, width, align = "start", cla
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closing = useDialogClosing();
   useLayoutEffect(() => {
-    if (!(anchor instanceof HTMLElement)) return;
+    if (closing || !(anchor instanceof HTMLElement)) return;
     const panel = ref.current;
     if (!panel?.contains(document.activeElement)) {
       panel?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled), [tabindex="0"]')?.focus({ preventScroll: true });
@@ -174,7 +201,7 @@ export function Popover({ anchor, onClose, children, width, align = "start", cla
     return () => {
       if (panel?.contains(document.activeElement) && anchor.isConnected) anchor.focus({ preventScroll: true });
     };
-  }, [anchor]);
+  }, [anchor, closing]);
   const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number }>({ left: -9999, top: -9999, maxHeight: 400 });
   useLayoutEffect(() => {
     if (!anchor) return;
@@ -186,9 +213,11 @@ export function Popover({ anchor, onClose, children, width, align = "start", cla
     let top = r.bottom + 4;
     const h = el?.offsetHeight ?? 200;
     if (top + h > window.innerHeight - 8 && r.top - h - 4 > 8) top = r.top - h - 4;
+    if (el) el.style.transformOrigin = `${Math.max(0, Math.min(w, r.left + r.width / 2 - left))}px ${top < r.top ? "bottom" : "top"}`;
     setPos({ left, top, maxHeight: window.innerHeight - top - 12 });
   }, [anchor, width, align, children]);
   useEffect(() => {
+    if (closing) return;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (ref.current?.contains(t)) return;
@@ -207,10 +236,10 @@ export function Popover({ anchor, onClose, children, width, align = "start", cla
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [anchor, onClose]);
+  }, [anchor, onClose, closing]);
   if (!anchor) return null;
   return createPortal(
-    <div ref={ref} className={"popover " + (className ?? "")} style={{ left: pos.left, top: pos.top, width, maxHeight: pos.maxHeight }}>
+    <div ref={ref} {...(closing ? { inert: "" } : {})} className={"popover " + (className ?? "")} style={{ left: pos.left, top: pos.top, width, maxHeight: pos.maxHeight }}>
       {children}
     </div>,
     document.body,
@@ -278,16 +307,19 @@ export function Toasts() {
   );
 }
 
-export function Avatar({ name, color, size = 26, title }: { name: string; color?: string; size?: number; title?: string }) {
-  const initials = name
+export function initials(name: string) {
+  return name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map(s => s[0]!.toUpperCase())
-    .join("");
+    .join("") || "?";
+}
+
+export function Avatar({ name, color, size = 26, title }: { name: string; color?: string; size?: number; title?: string }) {
   return (
     <span className="avatar" title={title ?? name} style={{ width: size, height: size, background: color ?? "var(--accent-bg)", color: color ? undefined : "var(--ink)", fontSize: size * 0.42 }}>
-      {initials || "?"}
+      {initials(name)}
     </span>
   );
 }

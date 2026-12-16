@@ -11,6 +11,8 @@ import type { Member, Role } from "../../shared/types";
 import { ErrorLine, Submit, useAction } from "./formParts";
 import { AiSettings } from "../ai/AiSettings";
 import { Billing } from "./Billing";
+import { ConnectedAccounts } from "./ConnectedAccounts";
+import { InstanceAuthentication } from "./InstanceAuthentication";
 import { InstanceDirectory } from "./InstanceDirectory";
 import { Sessions } from "./Sessions";
 import { NotificationSettings } from "./NotificationSettings";
@@ -95,17 +97,18 @@ function AccountSettings({ tab }: { tab: string }) {
           {active === "account" && <section className="card section">
             <h2>Appearance</h2>
             <label className="narrow">Theme on this device
-              <select className="input" value={choice} onChange={e => setChoice(e.target.value)}>
-                <option value="system">Use system setting</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
+              <Combobox value={choice} onValueChange={setChoice} options={[
+                { value: "system", label: "Use system setting" },
+                { value: "light", label: "Light" },
+                { value: "dark", label: "Dark" },
+              ]} />
             </label>
           </section>}
+          {active === "account" && <ConnectedAccounts email={me.user.email} />}
           {active === "account" && <NotificationSettings />}
           {active === "account" && <Sessions />}
           {active === "tokens" && <Tokens workspaces={me.workspaces} />}
-          {active === "instance" && <InstanceAccess />}
+          {active === "instance" && me.user.instanceAdmin && <><InstanceAccess /><InstanceAuthentication email={me.user.email} /></>}
           {active === "directory" && me.user.instanceAdmin && <InstanceDirectory oidc={oidc} user={me.user} passwords={passwords} reload={reload} />}
         </main>
       </div>
@@ -160,15 +163,18 @@ function InstanceAccess() {
   if (loadError) return <ErrorLine error={loadError} />;
   if (!saved) return <Spinner size={20} />;
   return (
-    <form className="card section stack" onSubmit={submit}>
+    <form className="card section" onSubmit={submit}>
       <h2>Access</h2>
-      <fieldset className="stack" disabled={action.busy}>
-        <legend className="field-label">Who can create an account?</legend>
-        <label><input type="radio" name="signup-policy" checked={policy === "invite_only"} onChange={() => setPolicy("invite_only")} /> Invite only</label>
-        <label><input type="radio" name="signup-policy" checked={policy === "open"} onChange={() => setPolicy("open")} /> Allow public sign-ups</label>
-      </fieldset>
-      <p className="muted">Public sign-up lets anyone who can reach this instance create an account and their own workspace. It never grants access to existing workspaces.</p>
-      <p className="muted">Turning public sign-up off keeps existing accounts, sessions, and valid workspace invites working.</p>
+      <p className="section-desc">This setting applies to new accounts only. Existing accounts and workspace invites keep working.</p>
+      <div className="narrow">
+        <label className="field-label" htmlFor="signup-policy">Who can create an account?</label>
+        <Combobox id="signup-policy" disabled={action.busy} value={policy}
+          onValueChange={value => setPolicy(value === "open" ? "open" : "invite_only")} options={[
+            { value: "invite_only", label: "Invited people only" },
+            { value: "open", label: "Anyone with access to this instance" },
+          ]} />
+      </div>
+      {policy === "open" && <p className="muted small">New users get their own workspace. They need an invite to join an existing one.</p>}
       <ErrorLine error={action.error} />
       <div><Submit busy={action.busy} disabled={policy === saved}>Save signup policy</Submit></div>
     </form>
@@ -317,17 +323,19 @@ function Tokens({ workspaces }: { workspaces: WorkspaceInfo[] }) {
             <label className="field-label" htmlFor="tok-name">Token name</label>
             <input id="tok-name" className="input" placeholder="For example: Zapier sync" value={name} onChange={e => setName(e.target.value)} />
           </div>
-          <label>Workspace<select className="input" required value={workspaceId} onChange={e => {
-            setWorkspaceId(e.target.value); setBaseId(""); setBases(undefined);
-          }}>{workspaces.map(w => <option value={w.id} key={w.id}>{w.name}</option>)}</select></label>
-          <label>Base<select className="input" value={baseId} onChange={e => setBaseId(e.target.value)}>
-            <option value="">All accessible bases in this workspace</option>
-            {bases?.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
-          </select></label>
-          <label>Access<select className="input" value={level} onChange={e => setLevel(e.target.value as TokenLevel)}>
-            <option value="read">Read only</option><option value="write">Read and edit records</option>
-            <option value="schema">Records, schema, sharing and automations</option>
-          </select></label>
+          <label>Workspace<Combobox required value={workspaceId} onValueChange={value => {
+            if (value === workspaceId) return;
+            setWorkspaceId(value); setBaseId(""); setBases(undefined);
+          }} options={workspaces.map(w => ({ value: w.id, label: w.name }))} /></label>
+          <label>Base<Combobox value={baseId} onValueChange={setBaseId} options={[
+            { value: "", label: "All accessible bases in this workspace" },
+            ...(bases ?? []).map(b => ({ value: b.id, label: b.name })),
+          ]} /></label>
+          <label>Access<Combobox value={level} onValueChange={value => setLevel(value as TokenLevel)} options={[
+            { value: "read", label: "Read only" },
+            { value: "write", label: "Read and edit records" },
+            { value: "schema", label: "Records, schema, sharing and automations" },
+          ]} /></label>
           <label>Lifetime in days<input className="input" type="number" min={1} max={365} required value={days || ""} onChange={e => setDays(Number(e.target.value))} /></label>
           <div><Submit busy={action.busy} disabled={!workspaceId || !bases}>Create token</Submit></div>
         </form>

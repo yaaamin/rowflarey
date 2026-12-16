@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BaseRow } from "../../shared/workspaces";
 import { get } from "../api";
+import { Combobox } from "../Combobox";
 import { Button, Modal, Spinner } from "../ui";
 import { ErrorLine } from "./formParts";
 
@@ -36,9 +37,8 @@ export function Reader({ base, close }: { base: BaseRow; close: () => void }) {
   }, [base.id, table, history]);
   return <Modal title={base.name} onClose={close} width={900}>
     {error ? <ErrorLine error={error} /> : !page ? <Spinner /> : <div className="stack">
-      <label>Read-only table<select className="input" value={page.tableId} onChange={e => { setTable(e.target.value); setHistory([0]); }}>
-        {page.tables.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-      </select></label>
+      <label>Read-only table<Combobox value={page.tableId} onValueChange={value => { setTable(value); setHistory([0]); }}
+        options={page.tables.map(t => ({ value: t.id, label: t.name }))} /></label>
       <div style={{ overflow: "auto", maxHeight: "55vh" }}>
         <table style={{ width: "100%", textAlign: "left", borderSpacing: 12 }}>
           <thead><tr><th>Record</th>{page.fields.map(f => <th key={f.id}>{f.name}</th>)}</tr></thead>

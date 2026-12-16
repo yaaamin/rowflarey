@@ -62,6 +62,13 @@
 .workspace-settings .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
 .settings-main .section { border-radius: 14px; overflow-wrap: anywhere; }
 .settings-main .section h2 { font-size: 16px; }
+.instance-fields { margin: 0; border: 0; padding: 0; min-inline-size: 0; }
+.settings-main label:not(.row) > .input { margin-top: 8px; font-weight: 400; }
+.settings-main label.field-label:has(+ .input) { margin-bottom: 8px; }
+.instance-fields .form-row { flex-wrap: wrap; }
+.connector-fields .field-label { max-width: none; margin-bottom: 0; }
+.connector-fields .field-label > .input { margin-top: 4px; font-weight: 400; }
+.connector-fields .input.grow { min-width: 0; }
 .settings-main .btn:not(.btn-sm) { min-height: var(--control); }
 .settings-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .settings-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
@@ -78,7 +85,7 @@
 .list-row .grow { min-width: 140px; }
 .list-title { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-sub { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list-row select.input { width: auto; height: 30px; }
+.list-row .combobox-control.input { width: auto; height: 30px; }
 .copy-box { display: flex; gap: 8px; align-items: center; }
 .copy-box code { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--panel-2); font-family: var(--mono); font-size: 12.5px; overflow-x: auto; white-space: nowrap; }
 .code-block { margin: 0; padding: 12px 14px; border-radius: 8px; background: #2b2723; color: #f3eee8; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; overflow-x: auto; white-space: pre; }

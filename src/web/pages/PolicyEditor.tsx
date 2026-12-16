@@ -4,19 +4,16 @@ import { readable, type TableGrant as Grant } from "../../shared/reader";
 import type { BaseRow } from "../../shared/workspaces";
 import { api, get } from "../api";
 import { Button } from "@base-ui/react/button";
-import { Checkbox } from "@base-ui/react/checkbox";
+import { Combobox } from "../Combobox";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { Input } from "@base-ui/react/input";
-import { Select } from "@base-ui/react/select";
-import { Icon, Modal, Spinner } from "../ui";
+import { Checkbox, Icon, Modal, Spinner } from "../ui";
 import styles from "./PolicyEditor.module.css";
 import { ErrorLine, useAction } from "./formParts";
 
 function Choice({ children, ...props }: { children: React.ReactNode; checked: boolean; disabled?: boolean; onCheckedChange: (checked: boolean) => void }) {
   return <label className={styles.choice}>
-    <Checkbox.Root className={styles.box} {...props}>
-      <Checkbox.Indicator><Icon name="check" size={14} /></Checkbox.Indicator>
-    </Checkbox.Root>
+    <Checkbox {...props} />
     <span>{children}</span>
   </label>;
 }
@@ -116,22 +113,8 @@ export function PolicyEditor({ base, close, saved }: { base: BaseRow; close: () 
           <Button className="btn" disabled={!roleName.trim() || policy.roles.some(r => r.id === roleName.trim())} onClick={() => { setPolicy({ ...policy, roles: [...policy.roles, { id: roleName.trim(), tables: [] }] }); setRoleName(""); }}>Add role</Button></div>
         <h3>Groups</h3>
         {policy.groups.map(group => <fieldset className="stack" key={group.id}><legend>{group.id}</legend>
-          <Select.Root value={group.roleId} onValueChange={roleId => {
-            if (roleId !== null) setPolicy({ ...policy, groups: policy.groups.map(g => g === group ? { ...g, roleId } : g) });
-          }}>
-            <Select.Trigger aria-label="Role" className={`input ${styles.trigger}`}>
-              <span>Role: <Select.Value /></span><Icon name="chevron" />
-            </Select.Trigger>
-            <Select.Portal>
-              <Select.Positioner className={styles.positioner} sideOffset={4} alignItemWithTrigger={false}>
-                <Select.Popup className={styles.popup}>
-                  <Select.List>{policy.roles.map(r => <Select.Item key={r.id} value={r.id} className={styles.item}>
-                    <Select.ItemText>{r.id}</Select.ItemText><Select.ItemIndicator><Icon name="check" /></Select.ItemIndicator>
-                  </Select.Item>)}</Select.List>
-                </Select.Popup>
-              </Select.Positioner>
-            </Select.Portal>
-          </Select.Root>
+          <label>Role<Combobox value={group.roleId} options={policy.roles.map(r => ({ value: r.id, label: r.id }))}
+            onValueChange={roleId => setPolicy({ ...policy, groups: policy.groups.map(g => g === group ? { ...g, roleId } : g) })} /></label>
           {info.members.filter(m => m.role !== "owner").map(member => <Choice key={member.id}
             disabled={policy.groups.some(g => g !== group && g.userIds.includes(member.id))} checked={group.userIds.includes(member.id)} onCheckedChange={() => setPolicy({ ...policy, groups: policy.groups.map(g => g === group ? { ...g, userIds: toggle(g.userIds, member.id) } : g) })}>
             {member.email}

@@ -2,6 +2,9 @@ import { useRef, useState } from "react";
 import { formAppearance, MAX_LOGO_LENGTH } from "../../shared/forms";
 import type { FormAppearance, ViewConfig } from "../../shared/types";
 import { productName } from "../../shared/product";
+import { Radio } from "@base-ui/react/radio";
+import { RadioGroup } from "@base-ui/react/radio-group";
+import { Switch } from "@base-ui/react/switch";
 import { Button, Modal } from "../ui";
 
 type FormConfig = NonNullable<ViewConfig["form"]>;
@@ -62,16 +65,16 @@ export function FormSettings({ form, onClose, onSave }: {
       <div className="fv-settings">
         <fieldset>
           <legend>Question layout</legend>
-          <div className="fv-layouts">
+          <RadioGroup<"classic" | "steps"> className="fv-layouts" aria-label="Question layout" name="layout" value={draft.layout ?? "classic"} onValueChange={layout => patch({ layout })}>
             {(["classic", "steps"] as const).map(layout => (
               <label key={layout} className={draft.layout === layout ? "selected" : ""}>
-                <input type="radio" name="layout" checked={draft.layout === layout} onChange={() => patch({ layout })} />
+                <Radio.Root className="choice-radio" value={layout} />
                 <span><strong>{layout === "classic" ? "All questions" : "One at a time"}</strong>
                   <span className="small muted">{layout === "classic" ? "Show the entire form on one page." : "Guide people through each question with a progress bar."}</span>
                 </span>
               </label>
             ))}
-          </div>
+          </RadioGroup>
         </fieldset>
         <fieldset>
           <legend>Branding</legend>
@@ -92,7 +95,7 @@ export function FormSettings({ form, onClose, onSave }: {
             <label className="row">Accent color<input type="color" value={draft.accent ?? "#c4421a"} onChange={e => patch({ accent: e.target.value })} /></label>
             {draft.accent && <Button small variant="ghost" onClick={() => patch({ accent: undefined })}>Reset</Button>}
           </div>
-          <label className="row">Show {productName} branding<input className="fv-switch" type="checkbox" checked={!draft.hideBranding} onChange={e => patch({ hideBranding: !e.target.checked })} /></label>
+          <label className="row">Show {productName} branding<Switch.Root className="switch" checked={!draft.hideBranding} onCheckedChange={checked => patch({ hideBranding: !checked })} /></label>
         </fieldset>
         <fieldset>
           <legend>Submission</legend>

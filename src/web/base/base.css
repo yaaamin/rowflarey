@@ -12,8 +12,7 @@
 
 .base-header { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 16px; overflow-x: auto; background: var(--base-tint); }
 .home-btn { width: 32px; height: 32px; color: var(--ink); }
-.base-tile { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 6px; background: var(--base-color, var(--accent)); color: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08); }
-.base-tile .icon { filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.35)); }
+.base-tile { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-size: 12px; font-weight: 650; color: var(--chip-ink); background: var(--base-color, var(--chip)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); }
 .base-name { font-size: 16px; font-weight: 650; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 4px 6px; min-width: 60px; max-width: 360px; width: auto; field-sizing: content; outline: none; }
 .base-name:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ink) 18%, transparent); }
 .base-name:focus { border-color: var(--accent); background: var(--panel); }
@@ -130,10 +129,10 @@
 
 .grid-navigation { gap: 8px; flex-wrap: wrap; font-size: 12px; }
 .view-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; padding: 12px 4px 4px; border-top: 1px solid var(--line); }
-.grid-navigation input, .grid-navigation select { height: 28px; background: var(--panel); padding-inline: 8px; border: 1px solid var(--line-2); border-radius: 6px; }
-.grid-navigation input { width: 11ch; }
+.grid-navigation input[type="number"], .grid-navigation .combobox-control { height: 28px; background: var(--panel); padding-inline: 8px; border: 1px solid var(--line-2); border-radius: 6px; }
+.grid-navigation input[type="number"] { width: 11ch; }
 .grid-navigation [aria-pressed=true] { background: var(--selection); border-color: var(--focus); }
-.grid-navigation select { max-width: 180px; }
+.grid-navigation .combobox-control { max-width: 180px; }
 .grid-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .grid-error { position: absolute; z-index: 5; top: 8px; left: 50%; transform: translateX(-50%); background: var(--danger-bg); color: var(--danger); padding: 6px 12px; border-radius: 6px; font-size: 13px; }
 .grid-expand { position: absolute; z-index: 4; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--accent-ink); cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
@@ -155,6 +154,21 @@
 .record-head .icon-btn .icon { transform: rotate(-90deg); }
 .record-head .icon-btn .icon.flip { transform: rotate(90deg); }
 details summary { cursor: pointer; }
+/* Native disclosure and focus behavior remain intact without intrinsic size interpolation. */
+@supports (interpolate-size: allow-keywords) {
+  .field-dialog details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    height: 0;
+    opacity: 0;
+    transition: height 200ms var(--ease-out), opacity 150ms var(--ease-out), content-visibility 200ms allow-discrete;
+  }
+  .field-dialog details[open]::details-content { height: auto; opacity: 1; }
+  .field-dialog details:has(> summary:focus-visible)::details-content { transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .field-dialog details::details-content { transition: opacity 100ms var(--ease-out); }
+  }
+}
 
 .record-head { gap: 4px; }
 .record-context { margin-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
@@ -173,7 +187,23 @@ details summary { cursor: pointer; }
 .record-foot { width: 100%; }
 
 .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 48px 16px; border: 2px dashed var(--line-2); border-radius: 12px; cursor: pointer; text-align: center; }
-.dropzone:hover { border-color: var(--accent); background: var(--accent-bg); }
+@media (hover: hover) and (pointer: fine) {
+  .dropzone:hover { border-color: var(--accent); background: var(--accent-bg); }
+}
+.dropzone { position: relative; isolation: isolate; }
+.dropzone::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 10px;
+  background: var(--accent-bg); box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none;
+  opacity: 0; transition: opacity 125ms var(--ease-out);
+}
+.dropzone[data-dragging="true"]::before { opacity: 1; }
+.import-setup { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+@starting-style { .import-setup { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .dropzone::before { transition-duration: 100ms; }
+  .import-setup { transition: opacity 125ms var(--ease-out); }
+  @starting-style { .import-setup { transform: none; } }
+}
 .import-preview { overflow: auto; border: 1px solid var(--line); border-radius: 8px; max-height: 360px; }
 .import-preview table { border-collapse: collapse; font-size: 13px; }
 .import-preview th, .import-preview td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; min-width: 140px; max-width: 220px; }
@@ -204,8 +234,8 @@ code { font-family: var(--mono); font-size: 12.5px; background: var(--chip); pad
 }
 @media (max-width: 600px) {
   .base-header { padding-inline: 8px; }
-  .base-name { min-width: 120px; max-width: 50vw; }
   .base-tile { display: none; }
+  .base-name { min-width: 120px; max-width: 50vw; }
   .record-foot { flex-wrap: wrap; justify-content: flex-end; }
   .record-foot .grow { flex-basis: 100%; }
   .record-foot .btn-danger { margin-right: auto; }

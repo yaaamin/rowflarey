@@ -11,6 +11,7 @@ export const scalarScript = String.raw`
   const params = new URLSearchParams(location.search);
   let desiredBase = params.get('base') || '';
   keys.value = params.get('fieldKeys') === 'ids' ? 'ids' : 'names';
+  keys.options = [{ value: 'names', label: 'Names' }, { value: 'ids', label: 'IDs' }];
   let token = '';
   let generation = 0;
   let instance;
@@ -32,15 +33,12 @@ export const scalarScript = String.raw`
     url.searchParams.set('fieldKeys', keys.value);
     history.replaceState(null, '', url);
   };
-  const option = (text, value) => {
-    const element = document.createElement('option');
-    element.textContent = text;
-    element.value = value;
-    return element;
-  };
+  const generic = { value: '', label: 'Generic API reference' };
   const clearBases = () => {
-    base.replaceChildren(option('Generic API reference', ''));
+    base.options = [generic];
+    base.value = '';
     base.disabled = true;
+    base.dispatchEvent(new Event('optionschange'));
   };
   const invalidate = text => {
     clearReference();
@@ -115,9 +113,10 @@ export const scalarScript = String.raw`
       const response = await authenticatedFetch('/api/v1/bases', undefined, epoch, controller.signal);
       const data = await readJson(response);
       if (epoch !== generation) return;
-      for (const item of data.bases) base.add(option(item.name + ' (' + item.id + ')', item.id));
+      base.options = [generic, ...data.bases.map(item => ({ value: item.id, label: item.name + ' (' + item.id + ')' }))];
       base.disabled = false;
       base.value = data.bases.some(item => item.id === selection) ? selection : '';
+      base.dispatchEvent(new Event('optionschange'));
       await loadReference();
       if (!data.bases.length) message('No accessible bases. The generic reference is shown.');
       else if (selection && !base.value) message('The selected base is no longer accessible. Choose another base.');
@@ -172,7 +171,11 @@ export const scalarHtml = `<!doctype html>
     .docs-toolbar h1 { font-size: 18px; margin: 0 0 12px; }
     .docs-controls, #credentials { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .docs-controls { margin-top: 12px; }
-    .docs-toolbar input, .docs-toolbar select, .docs-toolbar button { font: inherit; border: 1px solid #dedede; border-radius: 8px; padding: 8px 12px; background: #fff; color: #202124; max-width: 100%; }
+    body { --panel: #fff; --ink: #202124; --ink-2: #4a4a4a; --line: #dedede; --accent: #5e6ad2; --accent-bg: #eef0ff; --accent-ink: #3944aa; --shadow: 0 4px 16px #0002; }
+    .docs-controls .combobox-control { height: 36px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; padding-left: 12px; }
+    #base-picker { width: min(320px, 100%); }
+    #field-keys-picker { width: 120px; }
+    .docs-toolbar #token, .docs-toolbar button:not(.combobox-trigger) { font: inherit; border: 1px solid #dedede; border-radius: 8px; padding: 8px 12px; background: #fff; color: #202124; max-width: 100%; }
     .docs-toolbar button { cursor: pointer; } .docs-toolbar button:hover { background: #eee; }
     .docs-toolbar :focus-visible { outline: 2px solid #5e6ad2; outline-offset: 2px; }
     .docs-toolbar :disabled { opacity: .5; cursor: not-allowed; }
@@ -189,10 +192,10 @@ export const scalarHtml = `<!doctype html>
       <button type="button" id="session">Use browser session</button>
     </form>
     <div class="docs-controls">
-      <label for="base">Base</label>
-      <select id="base" disabled><option value="">Generic API reference</option></select>
-      <label for="field-keys">Field keys</label>
-      <select id="field-keys"><option value="names">Names</option><option value="ids">IDs</option></select>
+      <label for="base-input">Base</label>
+      <input type="hidden" id="base" disabled><div id="base-picker"></div>
+      <label for="field-keys-input">Field keys</label>
+      <input type="hidden" id="field-keys"><div id="field-keys-picker"></div>
       <button type="button" id="refresh">Refresh</button>
     </div>
     <p id="status" role="status" aria-live="polite">Loading reference…</p>
@@ -200,5 +203,6 @@ export const scalarHtml = `<!doctype html>
   <main id="reference"></main>
   <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.87.1/dist/browser/standalone.js" crossorigin="anonymous"></script>
   <script>${scalarScript}</script>
+  <script type="module" src="/docs-controls.js"></script>
 </body>
 </html>`;

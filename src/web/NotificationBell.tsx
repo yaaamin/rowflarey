@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { toast as notify, Toaster } from "sonner";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { AppNotification } from "../shared/types";
-import { Avatar, Icon, Modal, Popover, Spinner } from "./ui";
+import { Avatar, DialogPresence, Icon, Modal, Popover, Spinner } from "./ui";
 import { get } from "./api";
 import { toastError } from "./toast";
 import { listNotifications, listUnreadNotifications, markRead, relativeTime, useUnreadCount } from "./notifications";
@@ -23,11 +23,11 @@ export function NotificationBell({ className }: { className?: string }) {
         <Icon name="bell" />
         {unread > 0 && <span className="notif-badge" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
       </button>
-      {open && (
+      <DialogPresence>{open && (
         <Popover anchor={button.current} onClose={close} width={380} align="end" className="notif-popover">
           <NotificationList onDone={close} />
         </Popover>
-      )}
+      )}</DialogPresence>
     </>
   );
 }
@@ -254,10 +254,10 @@ export function NotificationList({ showAll = false, onDone }: { showAll?: boolea
       {heading}
       <div className="notif-history">{list}</div>
       {settings}
-      {selected && <NotificationDetails key={selected.id} item={selected} onClose={() => setSelected(null)} onOpen={() => {
+      <DialogPresence>{selected && <NotificationDetails key={selected.id} item={selected} onClose={() => setSelected(null)} onOpen={() => {
         setSelected(null);
         open(selected, false);
-      }} />}
+      }} />}</DialogPresence>
     </main>
   );
   return (

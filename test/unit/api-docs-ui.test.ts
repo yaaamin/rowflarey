@@ -100,7 +100,7 @@ describe("Scalar live reference wrapper", () => {
     const h = harness("https://app.test/scalar", [{ id: "appOne", name: '<img src=x onerror="alert(1)">' }]);
     await settled(h);
     expect(h.el("base").querySelector("img")).toBeNull();
-    expect(h.el("base").options[1].textContent).toContain("<img");
+    expect(h.el("base").options[1].label).toContain("<img");
     const empty = harness("https://app.test/scalar", []);
     await settled(empty);
     expect(empty.el("status").textContent).toContain("No accessible bases");

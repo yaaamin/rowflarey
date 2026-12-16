@@ -7,7 +7,7 @@ import type { FieldType } from "../../shared/types";
 import { FIELD_TYPES } from "../../shared/types";
 import { parseDate, parseNumber } from "../../shared/cells";
 import type { BaseClient } from "./client";
-import { Button, Modal, Spinner } from "../ui";
+import { Button, Checkbox, Modal, Spinner } from "../ui";
 import { toastError, toast } from "../toast";
 import { post } from "../api";
 import { useNavigate } from "@tanstack/react-router";
@@ -30,6 +30,7 @@ export function inferType(values: string[]): FieldType {
 
 export function ImportCsv({ client, onClose }: { client: BaseClient; onClose: () => void }) {
   const navigate = useNavigate();
+  const [dragging, setDragging] = useState(false);
   const [rows, setRows] = useState<string[][] | null>(null);
   const [name, setName] = useState("");
   const [types, setTypes] = useState<FieldType[]>([]);
@@ -91,7 +92,7 @@ export function ImportCsv({ client, onClose }: { client: BaseClient; onClose: ()
   };
 
   return (
-    <Modal animateEntrance title="Import CSV" onClose={onClose} width={760} footer={rows && (
+    <Modal title="Import CSV" onClose={onClose} width={760} footer={rows && (
       <>
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         <Button variant="primary" onClick={run} disabled={progress !== null}>
@@ -100,20 +101,33 @@ export function ImportCsv({ client, onClose }: { client: BaseClient; onClose: ()
       </>
     )}>
       {!rows ? (
-        <label className="dropzone" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) onFile(f); }}>
+        <label className="dropzone" data-dragging={dragging}
+          onDragOver={e => {
+            e.preventDefault();
+            setDragging(e.dataTransfer.types.includes("Files"));
+          }}
+          onDragLeave={e => {
+            if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDragging(false);
+          }}
+          onDrop={e => {
+            e.preventDefault();
+            setDragging(false);
+            const file = e.dataTransfer.files[0];
+            if (file) onFile(file);
+          }}>
           <input type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={e => e.target.files?.[0] && onFile(e.target.files[0])} />
           <strong>Choose a CSV file</strong>
           <span className="muted">or drop it here. Exports from Airtable, Excel and Google Sheets work.</span>
         </label>
       ) : (
-        <div className="stack">
+        <div className="stack import-setup">
           <div className="row">
             <label className="grow">
               <span className="field-label">Table name</span>
               <input className="input" value={name} onChange={e => setName(e.target.value)} />
             </label>
             <label className="row small" style={{ alignSelf: "flex-end", height: 34 }}>
-              <input type="checkbox" checked={headerRow} onChange={e => setHeaderRow(e.target.checked)} /> First row is the header
+              <Checkbox checked={headerRow} onCheckedChange={setHeaderRow} /> First row is the header
             </label>
           </div>
           <div className="import-preview">
@@ -159,7 +173,7 @@ export function ImportAirtable({ client, onClose }: { client: BaseClient; onClos
     }
   };
   return (
-    <Modal animateEntrance title="Import from Airtable" onClose={onClose} width={560} footer={
+    <Modal title="Import from Airtable" onClose={onClose} width={560} footer={
       <>
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         <Button variant="primary" onClick={start} disabled={busy || !token.trim() || !/app[A-Za-z0-9]{14}/.test(baseId)}>{busy ? <Spinner size={14} /> : null} Start import</Button>

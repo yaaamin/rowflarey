@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, get } from "../api";
 import type { NotificationSettings as Settings } from "../notifications";
+import { Checkbox } from "../ui";
 import { toastError } from "../toast";
 
 export function NotificationSettings() {
@@ -31,8 +32,8 @@ export function NotificationSettings() {
       {settings && (
         <>
           <label className="row" style={{ gap: 8 }}>
-            <input type="checkbox" checked={settings.emailMentions} disabled={saving || !settings.emailAvailable}
-              onChange={e => void toggle(e.target.checked)} />
+            <Checkbox checked={settings.emailMentions} disabled={saving || !settings.emailAvailable}
+              onCheckedChange={checked => void toggle(checked)} />
             Also email me when someone mentions me
           </label>
           {!settings.emailAvailable && <p className="muted small">This instance has no email set up, so notifications stay in the app.</p>}

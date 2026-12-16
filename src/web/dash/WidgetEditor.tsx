@@ -6,7 +6,7 @@ import { isDateField } from "../../shared/types";
 import { WIDGET_TYPES } from "../../shared/widgets";
 import { FilterEditor } from "../base/FilterEditor";
 import type { BaseClient } from "../base/client";
-import { Button, Icon } from "../ui";
+import { Button, Checkbox, Icon, useDialogClosing } from "../ui";
 import { toastError } from "../toast";
 import type { DayRange, RangePreset } from "./dateRange";
 import { FN_LABELS, fieldsForFn, groupable, widgetPatch, WIDGET_LABELS } from "./edit";
@@ -36,6 +36,7 @@ export function WidgetEditor({ client, dashboardId, widget, range, preset, onClo
   // Diff against the widget as it was when the editor opened, so a save sends only this editor's changes
   // and does not undo what others changed meanwhile.
   const [opened] = useState<Widget>(widget);
+  const closing = useDialogClosing();
   const [draft, setDraft] = useState<Widget>(widget);
   const preview = useDebounced(draft, 300);
   const set = (patch: Partial<Widget>) => setDraft(d => ({ ...d, ...patch }));
@@ -58,11 +59,11 @@ export function WidgetEditor({ client, dashboardId, widget, range, preset, onClo
   const fn = draft.metric?.fn ?? "count";
   const fnFields = fieldsForFn(fn, fields);
   const check = (key: "compare" | "stacked" | "horizontal" | "area" | "donut", label: string) => (
-    <label className="dash-check"><input type="checkbox" checked={!!draft[key]} onChange={e => set({ [key]: e.target.checked || undefined })} /> {label}</label>
+    <label className="dash-check"><Checkbox checked={!!draft[key]} onCheckedChange={checked => set({ [key]: checked || undefined })} /> {label}</label>
   );
 
   return (
-    <aside className="dash-editor" role="dialog" aria-label="Edit widget">
+    <aside className="dash-editor" {...(closing ? { inert: "" } : {})} role="dialog" aria-label="Edit widget">
       <div className="dash-editor-head">
         <strong>Edit widget</strong>
         <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>

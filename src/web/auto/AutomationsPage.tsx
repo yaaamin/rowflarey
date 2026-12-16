@@ -1,3 +1,4 @@
+import { Switch } from "@base-ui/react/switch";
 import { Combobox } from "../Combobox";
 // The automations of a base: the list, the flow editor with its settings panels, test runs and the run log.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -5,7 +6,7 @@ import { flushSync } from "react-dom";
 import { RECORD_SOURCES, triggerTableId, type Automation, type AutomationConfig, type AutomationRun } from "../../shared/automations";
 import { useBase, type BaseClient } from "../base/client";
 import { useNavigate } from "@tanstack/react-router";
-import { Button, Icon, Menu, Modal, Spinner, type MenuItem } from "../ui";
+import { Button, DialogPresence, Icon, Menu, Modal, Spinner, type MenuItem } from "../ui";
 import { toast, toastError } from "../toast";
 import { automationOp, listAutomations, testRun, webhookUrl, type AutomationList } from "./api";
 import { defaultTrigger, localZone, PRESETS, schemaLite, toDisplayConfig, toStoredConfig, TRIGGER_ICONS } from "./flow";
@@ -120,10 +121,9 @@ export default function AutomationsPage({ client, automationId }: { client: Base
                 <span className="muted small">{a.lastRun ? <><StatusDot status={a.lastRun.status} /> {timeAgo(a.lastRun.at)}</> : "Never ran"}</span>
               </span>
             </button>
-            <label className="switch" title={a.enabled ? "On" : "Off"}>
-              <input type="checkbox" checked={a.enabled} disabled={narrow || !(client.writable || (a.enabled && client.info.role !== "viewer"))} onChange={e => toggle(a, e.target.checked)} aria-label={`${a.name} on`} />
-              <span />
-            </label>
+            <Switch.Root className="switch" title={a.enabled ? "On" : "Off"} aria-label={`${a.name} on`}
+              checked={a.enabled} disabled={narrow || !(client.writable || (a.enabled && client.info.role !== "viewer"))}
+              onCheckedChange={checked => toggle(a, checked)} />
           </div>
         ))}
         <div className="auto-usage muted small">{data.usage.limit ? `${data.usage.used.toLocaleString()} of ${data.usage.limit.toLocaleString()} runs this month${data.usage.per === "workspace" ? " in this workspace" : ""}` : `${data.usage.used.toLocaleString()} runs this month`}</div>
@@ -238,7 +238,7 @@ function AutomationEditor({ client, automation, data, readOnly, onList, onDelete
       ) : (
         <RunsPanel client={client} automation={automation} />
       )}
-      {testing && (
+      <DialogPresence>{testing && (
         <TestDialog
           client={client}
           automation={automation}
@@ -249,7 +249,7 @@ function AutomationEditor({ client, automation, data, readOnly, onList, onDelete
             toast(run.status === "succeeded" ? "Test run finished" : `Test run failed: ${run.error}`, run.status === "succeeded" ? "info" : "error");
           }}
         />
-      )}
+      )}</DialogPresence>
       {menu && <Menu anchor={menu} items={items} onClose={() => setMenu(null)} />}
     </div>
   );

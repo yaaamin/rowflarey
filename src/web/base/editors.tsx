@@ -6,7 +6,7 @@ import { Combobox as BaseCombobox } from "@base-ui/react/combobox";
 import { COMPUTED_TYPES } from "../../shared/types";
 import { displayCell, formatNumber, parseNumber } from "../../shared/cells";
 import { fileUrl } from "../api";
-import { Icon, Popover, Spinner } from "../ui";
+import { Checkbox, Icon, Popover, Spinner } from "../ui";
 import { toastError } from "../toast";
 
 export interface EditorContext {
@@ -150,7 +150,7 @@ export function FieldValueEditor({ field, value, onChange, ctx = {}, autoFocus, 
     case "checkbox":
       return (
         <label className="checkbox-edit">
-          <input type="checkbox" aria-label={field.name} checked={!!value} onChange={e => onChange(e.target.checked)} autoFocus={autoFocus} />
+          <Checkbox aria-label={field.name} checked={!!value} onCheckedChange={checked => onChange(checked)} autoFocus={autoFocus} />
         </label>
       );
     case "date":

@@ -19,7 +19,12 @@
 .options { flex: none; width: var(--control); height: var(--control); justify-content: center; margin-right: 8px; color: var(--ink-2); }
 .sectionTitle { font-size: 14px; margin: 4px 0 -8px; }
 .options[aria-pressed] { color: var(--muted); }
-.options[aria-pressed] svg { stroke-width: 2; }
+.options[aria-pressed] svg { stroke-width: 2; transition: transform 160ms var(--ease-out); }
+.options[aria-pressed]:active:not(:focus-visible) svg { transform: scale(0.9); transition-duration: 100ms; }
+@media (prefers-reduced-motion: reduce) {
+  .options[aria-pressed] svg { transition: opacity 100ms var(--ease-out); }
+  .options[aria-pressed]:active:not(:focus-visible) svg { transform: none; opacity: 0.75; }
+}
 .options[aria-pressed="true"], .options[aria-pressed]:hover { color: #b77906; }
 .options[aria-pressed="true"] svg { fill: #fbbf24; }
 .options[aria-haspopup] svg { stroke-width: 3; }

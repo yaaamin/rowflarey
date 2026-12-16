@@ -33,7 +33,15 @@ const out = (m: AccountMail) => ({ to: [m.to], cc: [], subject: m.subject, body:
 
 /** How this instance sends account emails, or null when it has no mail set up. */
 export function instanceMailer(env: Env): Mailer | null {
+  const settings = env.instanceAuth;
+  if (settings?.mail === "off") return null;
   if (testMailer !== undefined) return testMailer;
+  if (settings && settings.mail !== "deployment") {
+    env = { ...env, EMAIL: undefined, MAIL_PROVIDER: settings.mail, MAIL_FROM: settings.from,
+      RESEND_API_KEY: settings.mail === "resend" ? settings.mailSecret : undefined,
+      SMTP_HOST: settings.host, SMTP_USERNAME: settings.username, SMTP_PASSWORD: settings.mailSecret,
+      SMTP_SECURITY: settings.security, SMTP_PORT: undefined };
+  }
   if (env.EMAIL && env.EMAIL_FROM) {
     const binding = env.EMAIL;
     const from = env.EMAIL_FROM;
@@ -67,7 +75,7 @@ export async function underMailLimit(env: Env, userId: string, now = Date.now())
 /** A new single-use link token; only its hash is stored. */
 export async function issueToken(env: Env, userId: string, kind: TokenKind, now = Date.now()): Promise<string> {
   const token = randomToken(24);
-  await env.DB.prepare("INSERT INTO email_tokens (token_hash, user_id, kind, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").bind(await sha256(token), userId, kind, now + TTL[kind], now).run();
+  await env.DB.prepare("INSERT INTO email_tokens (token_hash, user_id, kind, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").bind(await sha256((env.instanceAuth?.revision ?? "") + token), userId, kind, now + TTL[kind], now).run();
   return token;
 }
 
@@ -75,7 +83,7 @@ export async function issueToken(env: Env, userId: string, kind: TokenKind, now 
 export async function useToken(env: Env, token: string, kind: TokenKind, now = Date.now()): Promise<string | null> {
   if (!token) return null;
   const row = await env.DB.prepare("UPDATE email_tokens SET used_at = ? WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND expires_at > ? RETURNING user_id")
-    .bind(now, await sha256(token), kind, now)
+    .bind(now, await sha256((env.instanceAuth?.revision ?? "") + token), kind, now)
     .first<{ user_id: string }>();
   return row?.user_id ?? null;
 }

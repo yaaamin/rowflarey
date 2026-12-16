@@ -11,7 +11,10 @@ export default defineConfig({
     chunkSizeWarningLimit: 2000,
     // Keep the grid's lazily loaded editors in the grid chunk so the first keystroke opens an editor instantly.
     rollupOptions: {
+      input: { index: "src/web/index.html", "docs-controls": "src/web/docs-controls.js" },
       output: {
+        // The worker renders /scalar outside Vite's HTML pipeline.
+        entryFileNames: chunk => chunk.name === "docs-controls" ? "docs-controls.js" : "assets/[name]-[hash].js",
         manualChunks: id => {
           if (/node_modules\/(react|react-dom|scheduler)\//.test(id) || id.includes("preload-helper")) return "react";
           if (/node_modules\/(@glideapps|lodash|marked|react-responsive-carousel)\//.test(id)) return "grid";

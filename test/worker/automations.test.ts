@@ -31,6 +31,20 @@ describe("automation definitions", () => {
     expect((await x.c.req("GET", x.url)).json.automations).toEqual([]);
   });
 
+  it("validates notification templates and allows later steps to reference the recipient count", async () => {
+    const x = await crm("auto-notify");
+    const trigger = { type: "recordCreated", tableId: x.deals.id };
+    const notify = { id: "s1", type: "notification", audience: "all", userIds: [], groupIds: [], subject: "New deal", body: "{{record.url}}" };
+    const followUp = { ...notify, id: "s2", body: "Notified {{steps.s1.count}} people" };
+    const create = (step: typeof notify) => x.c.req("POST", x.url, { op: "create", name: "Notify", config: { trigger, steps: [step, followUp] } });
+    expect((await create(notify)).status).toBe(200);
+    for (const key of ["subject", "body"]) {
+      const invalid = await create({ ...notify, [key]: "{{trigger.body.x}}" });
+      expect(invalid.status).toBe(400);
+      expect(invalid.json.error).toBe("Unknown reference {{trigger.body.x}}");
+    }
+  });
+
   it("rejects invalid definitions with 400", async () => {
     const x = await crm("auto-invalid");
     const bad = await x.c.req("POST", x.url, { op: "create", name: "x", config: { trigger: { type: "recordCreated", tableId: "tblNope" }, steps: [] } });

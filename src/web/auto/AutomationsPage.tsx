@@ -299,7 +299,7 @@ function TestDialog({ client, automation, onClose, onDone }: { client: BaseClien
         </>
       }
     >
-      <p className="auto-warn">Test runs make real changes: records are created or updated, requests are sent and emails go out. They do not start other automations and do not count toward the monthly limit.</p>
+      <p className="auto-warn">Test runs make real changes: records are created or updated, requests are sent, and people receive emails and notifications. They do not start other automations and do not count toward the monthly limit.</p>
       {tableId &&
         (records === null ? (
           <Spinner />

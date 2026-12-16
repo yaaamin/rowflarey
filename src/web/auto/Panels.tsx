@@ -1,3 +1,4 @@
+import { get } from "../api";
 import { Combobox } from "../Combobox";
 // Settings panels for the trigger and for each step type.
 import { useEffect, useState, type ReactNode } from "react";
@@ -244,7 +245,7 @@ function AiStep({ client, step, onChange, tpl }: { client: BaseClient; step: Ext
   const service = services?.find(s => s.id === step.serviceId);
   return (
     <>
-      <Row label="Service" hint={<>AI services are set up by a workspace owner in <a href={`/settings/ai?ws=${client.info.base.workspace_id}`}>Settings, AI services</a>.</>}>
+      <Row label="Service" hint={<>AI services are set up by a workspace owner in <a href={`/workspace/${client.info.base.workspace_id}/settings/ai`}>Workspace settings, AI services</a>.</>}>
         <Combobox className="input" value={step.serviceId} onValueChange={value => onChange({ ...step, serviceId: value })} options={[...(services && !service ? [{ value: step.serviceId, label: "Choose a service" }] : []), ...(services?.map(s => ({ value: s.id, label: String((s.name) ?? "") })) ?? [])]} />
       </Row>
       <Row label="Model">
@@ -256,6 +257,44 @@ function AiStep({ client, step, onChange, tpl }: { client: BaseClient; step: Ext
       </Row>
     </>
   );
+}
+
+type NotificationStep = Extract<Step, { type: "notification" }>;
+
+function NotificationRecipients({ client, step, onChange }: { client: BaseClient; step: NotificationStep; onChange: (s: Step) => void }) {
+  const [groups, setGroups] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    if (client.info.role !== "owner") return;
+    let active = true;
+    get<{ policy: { groups: { id: string }[] } | null }>(`/api/bases/${client.baseId}/policy`).then(result => {
+      if (active) setGroups(result.policy?.groups.map(g => g.id) ?? []);
+    }, () => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [client]);
+  const option = (key: "userIds" | "groupIds", id: string, label: string) => {
+    if (!label.toLowerCase().includes(query.trim().toLowerCase())) return null;
+    const checked = step[key].includes(id);
+    return <label className="row small" key={`${key}:${id}`}>
+      <input type="checkbox" checked={checked} onChange={() => onChange({ ...step, [key]: checked ? step[key].filter(value => value !== id) : [...step[key], id] })} />
+      <span style={{ overflowWrap: "anywhere" }}>{label}</span>
+    </label>;
+  };
+  return <Row label="Recipients" hint="Each person with base access gets one in-app notification. Group membership is checked when the action runs.">
+    <Combobox className="input" value={step.audience} onValueChange={value => onChange({ ...step, audience: value === "all" ? "all" : "selected" })}
+      options={[{ value: "selected", label: "Selected people and groups" }, { value: "all", label: "Everyone with base access" }]} />
+    {step.audience === "selected" && <>
+      <input type="search" className="input" aria-label="Search recipients" placeholder="Search people and groups" value={query} onChange={e => setQuery(e.target.value)} />
+      <div className="stack" style={{ maxHeight: 220, overflowY: "auto", gap: 6 }}>
+        {[...new Set([...groups, ...step.groupIds])].map(id => option("groupIds", id, `Group: ${id}`))}
+        {client.members.map(m => option("userIds", m.id, `${m.name} <${m.email}>`))}
+        {step.userIds.filter(id => !client.members.some(m => m.id === id)).map(id => option("userIds", id, `Unavailable member: ${id}`))}
+      </div>
+      {failed && <span className="err small">Could not load policy groups.</span>}
+    </>}
+    {groups.length > 0 && <span className="auto-warn">Limited readers receive the full message. Only include values they can see.</span>}
+  </Row>;
 }
 
 export function StepPanel({ client, config, step, log, onChange, onMove, onRemove }: { client: BaseClient; config: AutomationConfig; step: Step; log?: StepLog; onChange: (s: Step) => void; onMove: (dir: -1 | 1) => void; onRemove: () => void }) {
@@ -293,10 +332,17 @@ export function StepPanel({ client, config, step, log, onChange, onMove, onRemov
       );
       break;
     }
+    case "notification":
+      body = <>
+        <NotificationRecipients client={client} step={step} onChange={onChange} />
+        <Row label="Title" hint="Up to 300 characters after variables are filled in.">{tpl(step.subject, subject => onChange({ ...step, subject }), { label: "Title" })}</Row>
+        <Row label="Message" hint="Plain text, up to 4000 characters.">{tpl(step.body, body => onChange({ ...step, body }), { multiline: true, label: "Message" })}</Row>
+      </>;
+      break;
     case "email":
       body = (
         <>
-          <Row label="Send with" hint={<>Resend and SMTP are set up by a workspace owner in <a href={`/settings/email?ws=${client.info.base.workspace_id}`}>Settings, Email sending</a>.</>}>
+          <Row label="Send with" hint={<>Resend and SMTP are set up by a workspace owner in <a href={`/workspace/${client.info.base.workspace_id}/settings/email`}>Workspace settings, Email sending</a>.</>}>
             <Combobox className="input" value={step.provider} onValueChange={value => onChange({ ...step, provider: value as typeof step.provider })} options={[{ value: "system", label: "System email (when this server has it)" }, { value: "resend", label: "Resend" }, { value: "smtp", label: "SMTP" }]} />
           </Row>
           <Row label="To" hint="Separate addresses with commas.">{tpl(step.to, to => onChange({ ...step, to }), { placeholder: "ops@example.com", label: "To" })}</Row>

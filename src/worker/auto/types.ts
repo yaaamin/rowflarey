@@ -23,7 +23,22 @@ export interface MailRequest {
   format: "text" | "html";
 }
 
+export interface NotificationRequest {
+  deliveryId: string;
+  automationId: string;
+  version?: number | null;
+  name: string;
+  tableId?: string;
+  rowId?: number;
+  audience: "all" | "selected";
+  userIds: string[];
+  groupIds: string[];
+  subject: string;
+  body: string;
+}
+
 export interface Net {
+  notify?(request: NotificationRequest): Promise<number>;
   http(req: HttpRequest, timeoutMs: number): Promise<HttpResult>;
   email(req: MailRequest, timeoutMs: number): Promise<{ messageId?: string }>;
   ai(req: AiStepRequest, timeoutMs: number): Promise<{ text: string }>;

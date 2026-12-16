@@ -11,6 +11,8 @@ import { toastError } from "../toast";
 
 export interface EditorContext {
   members?: Member[];
+  /** The record editor owns a local draft, so it needs changes before blur. */
+  liveDraft?: boolean;
   searchLinked?: (tableId: string, q: string) => Promise<LinkValue[]>;
   upload?: (file: File) => Promise<Attachment>;
   /** Attachment URLs are not readable on public forms. */
@@ -140,11 +142,11 @@ export function FieldValueEditor({ field, value, onChange, ctx = {}, autoFocus, 
     case "email":
     case "url":
     case "phone":
-      return <TextInput label={field.name} value={value as string} onCommit={v => onChange(v || null)} autoFocus={autoFocus} onDone={onDone} type={field.type === "email" ? "email" : field.type === "url" ? "url" : field.type === "phone" ? "tel" : "text"} />;
+      return <TextInput liveDraft={ctx.liveDraft} label={field.name} value={value as string} onCommit={v => onChange(v || null)} autoFocus={autoFocus} onDone={onDone} type={field.type === "email" ? "email" : field.type === "url" ? "url" : field.type === "phone" ? "tel" : "text"} />;
     case "longText":
-      return <TextArea label={field.name} value={value as string} onCommit={v => onChange(v || null)} autoFocus={autoFocus} onDone={onDone} />;
+      return <TextArea liveDraft={ctx.liveDraft} label={field.name} value={value as string} onCommit={v => onChange(v || null)} autoFocus={autoFocus} onDone={onDone} />;
     case "number":
-      return <TextInput label={field.name} value={value === undefined || value === null ? "" : String(value)} inputMode="decimal" onCommit={v => onChange(v.trim() === "" ? null : parseNumber(v))} autoFocus={autoFocus} onDone={onDone} />;
+      return <TextInput liveDraft={ctx.liveDraft} label={field.name} value={value === undefined || value === null ? "" : String(value)} inputMode="decimal" onCommit={v => onChange(v.trim() === "" ? null : parseNumber(v))} autoFocus={autoFocus} onDone={onDone} />;
     case "checkbox":
       return (
         <label className="checkbox-edit">
@@ -187,7 +189,7 @@ function CompactPicker({ field, value, onChange, ctx }: { field: Field; value: u
 
 // The first keystroke captures the commit callback with its original record revision.
 // Reconnects can refresh the value while the user is still typing.
-function useTextDraft(value: string | undefined, onCommit: (text: string) => void) {
+function useTextDraft(value: string | undefined, onCommit: (text: string) => void, liveDraft = false) {
   const [text, setText] = useState<string>();
   const start = useRef<{ value: string; commit: typeof onCommit }>();
   const cancel = () => {
@@ -197,17 +199,18 @@ function useTextDraft(value: string | undefined, onCommit: (text: string) => voi
   const change = (next: string) => {
     start.current ??= { value: value ?? "", commit: onCommit };
     setText(next);
+    if (liveDraft) start.current.commit(next);
   };
   const commit = () => {
     const original = start.current;
     cancel();
-    if (original && text !== undefined && text !== original.value) original.commit(text);
+    if (!liveDraft && original && text !== undefined && text !== original.value) original.commit(text);
   };
   return { draft: text ?? value ?? "", change, commit, cancel };
 }
 
-function TextInput({ label, value, onCommit, autoFocus, onDone, type = "text", inputMode }: { label: string; value: string | undefined; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void; type?: string; inputMode?: "decimal" }) {
-  const { draft, change, commit, cancel } = useTextDraft(value, onCommit);
+function TextInput({ label, value, onCommit, autoFocus, onDone, type = "text", inputMode, liveDraft }: { label: string; value: string | undefined; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void; type?: string; inputMode?: "decimal"; liveDraft?: boolean }) {
+  const { draft, change, commit, cancel } = useTextDraft(value, onCommit, liveDraft);
   return (
     <input
       className="input"
@@ -233,8 +236,8 @@ function TextInput({ label, value, onCommit, autoFocus, onDone, type = "text", i
   );
 }
 
-function TextArea({ label, value, onCommit, autoFocus, onDone }: { label: string; value: string | undefined; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void }) {
-  const { draft, change, commit, cancel } = useTextDraft(value, onCommit);
+function TextArea({ label, value, onCommit, autoFocus, onDone, liveDraft }: { label: string; value: string | undefined; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void; liveDraft?: boolean }) {
+  const { draft, change, commit, cancel } = useTextDraft(value, onCommit, liveDraft);
   return (
     <textarea
       className="input textarea"

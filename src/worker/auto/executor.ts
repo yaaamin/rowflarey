@@ -201,6 +201,19 @@ export async function executeRun(run: RunRecord, d: ExecutorDeps): Promise<RunOu
         }
         return { status: res.status, body: parsed };
       }
+      case "notification": {
+        if (!d.net.notify) throw new StepError("Notifications are unavailable");
+        const subject = renderText(st.subject, c, env).replace(/[\r\n]+/g, " ").trim();
+        const body = renderText(st.body, c, env).trim();
+        if (!subject || subject.length > 300 || body.length > 4000) throw new StepError("Use a title of 1 to 300 characters and a message of up to 4000 characters");
+        const { audience, userIds, groupIds } = st;
+        setInput({ audience, userIds, groupIds, subject, body });
+        const count = await d.net.notify({ audience, userIds, groupIds, subject, body, name,
+          deliveryId: `${run.id}:${st.id}`, automationId: run.automationId, version: run.snapshot.version,
+          tableId: tr.tableId, rowId: tr.recordId });
+        if (!count) throw new StepError("No notification recipients have access to this base");
+        return { count };
+      }
       case "email": {
         const list = (tpl?: string) => (tpl ? renderText(tpl, c, env) : "").split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
         const to = list(st.to), cc = list(st.cc);

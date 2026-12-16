@@ -14,7 +14,7 @@ export function useRowHeight(client: BaseClient, view: View) {
   return [height === "medium" || height === "tall" ? height : "short", setHeight] as const;
 }
 
-export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { client: BaseClient; view: View; search: string; setSearch: (s: string) => void; onAddRecord?: () => void }) {
+export function ViewToolbar({ client, view, search, setSearch, onAddRecord, gridToolsRef }: { gridToolsRef?: React.Ref<HTMLDivElement>; client: BaseClient; view: View; search: string; setSearch: (s: string) => void; onAddRecord?: () => void }) {
   const [open, setOpen] = useState<null | { kind: "hide" | "filter" | "sort" | "height" | "group" | "share"; anchor: HTMLElement }>(null);
   const [height, setHeight] = useRowHeight(client, view);
   const filters = view.config.filters?.conditions.length ?? 0;
@@ -42,6 +42,7 @@ export function ViewToolbar({ client, view, search, setSearch, onAddRecord }: { 
           <Button small variant="ghost" icon="sort" className={sorts ? "active state-sort" : ""} onClick={toggle("sort")}>{sorts ? `Sorted by ${sorts}` : "Sort"}</Button>
           {view.type === "grid" && <Button small variant="ghost" icon="table" className={view.config.groups?.length ? "active state-group" : ""} onClick={toggle("group")}>{view.config.groups?.length ? `Grouped by ${view.config.groups.length}` : "Group"}</Button>}
           {view.type === "grid" && <Button small variant="ghost" icon="rowHeight" onClick={toggle("height")} aria-label="Row height on this device" title="Row height on this device" />}
+          {view.type === "grid" && <div ref={gridToolsRef} />}
           <div className="grow" />
           {st?.pageStart !== undefined && (st.nextCursor || st.pageStart > 0) ? (
             <>

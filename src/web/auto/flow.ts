@@ -22,8 +22,8 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   button: "When a button is clicked",
 };
 export const TRIGGER_ICONS: Record<TriggerType, string> = { recordCreated: "plus", recordUpdated: "edit", recordMatches: "filter", schedule: "clock", dateReached: "calendar", webhook: "link", button: "button" };
-export const STEP_LABELS: Record<StepType, string> = { createRecord: "Create record", updateRecords: "Update records", findRecords: "Find records", http: "Send HTTP request", email: "Send email", branch: "If / otherwise", ai: "AI generate" };
-export const STEP_ICONS: Record<StepType, string> = { createRecord: "plus", updateRecords: "edit", findRecords: "search", http: "link", email: "email", branch: "branch", ai: "sparkle" };
+export const STEP_LABELS: Record<StepType, string> = { createRecord: "Create record", updateRecords: "Update records", findRecords: "Find records", http: "Send HTTP request", email: "Send email", notification: "Send notification", branch: "If / otherwise", ai: "AI generate" };
+export const STEP_ICONS: Record<StepType, string> = { createRecord: "plus", updateRecords: "edit", findRecords: "search", http: "link", email: "email", notification: "bell", branch: "branch", ai: "sparkle" };
 export const BRANCH_LABELS: Record<BranchOp, string> = { eq: "is", neq: "is not", contains: "contains", ncontains: "does not contain", empty: "is empty", notempty: "is not empty", gt: ">", gte: "≥", lt: "<", lte: "≤" };
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -85,6 +85,8 @@ export function defaultStep(type: StepType, steps: Step[], trigger: Trigger, s: 
       return { id, type, tableId, conditions: { conjunction: "and", conditions: [] }, limit: 10 };
     case "http":
       return { id, type, method: "POST", url: "", headers: [] };
+    case "notification":
+      return { id, type, audience: "selected", userIds: [], groupIds: [], subject: "", body: "" };
     case "email":
       return { id, type, provider: "system", to: "", subject: "", body: "", format: "text" };
     case "branch":
@@ -173,6 +175,8 @@ export function variablesFor(cfg: AutomationConfig, stepId: string | null, s: Sc
       out.push({ group: g, label: "The records (for link fields)", template: `{{steps.${st.id}.records}}` });
       if (st.type !== "createRecord") out.push({ group: g, label: "How many", template: `{{steps.${st.id}.count}}` });
       for (const f of fieldsOf(st.tableId)) out.push({ group: g, label: f.name, template: `{{steps.${st.id}.records[0].${f.name}}}` });
+    } else if (st.type === "notification") {
+      out.push({ group: g, label: "People notified", template: `{{steps.${st.id}.count}}` });
     } else if (st.type === "http") {
       out.push({ group: g, label: "Status code", template: `{{steps.${st.id}.status}}` });
       out.push({ group: g, label: "Response body", template: `{{steps.${st.id}.body}}` });
@@ -202,6 +206,8 @@ function mapTemplates(steps: Step[], fn: (s: string) => string): Step[] {
         return st.conditions ? { ...st, conditions: { ...st.conditions, conditions: st.conditions.conditions.map(c => (typeof c.value === "string" && c.value.includes("{{") ? { ...c, value: fn(c.value) } : c)) } } : st;
       case "http":
         return { ...st, url: fn(st.url), headers: st.headers.map(([k, v]) => [k, fn(v)] as [string, string]), body: st.body === undefined ? undefined : fn(st.body) };
+      case "notification":
+        return { ...st, subject: fn(st.subject), body: fn(st.body) };
       case "email":
         return { ...st, to: fn(st.to), cc: st.cc === undefined ? undefined : fn(st.cc), subject: fn(st.subject), body: fn(st.body) };
       case "branch":
@@ -273,6 +279,8 @@ export function stepSummary(st: Step, s: SchemaLite): string {
       return `Up to ${st.limit} in ${tableName(s, st.tableId)}`;
     case "http":
       return `${st.method} ${st.url || "(no URL yet)"}`;
+    case "notification":
+      return st.audience === "all" ? "Everyone with base access" : [...st.groupIds, ...(st.userIds.length ? [`${st.userIds.length} selected`] : [])].join(", ") || "Choose recipients";
     case "email":
       return st.to ? `To ${st.to}` : "(no recipient yet)";
     case "branch":

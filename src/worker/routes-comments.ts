@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { baseAccess, HttpError, type AppContext, type BaseAccess, type Vars } from "./access";
 import type { Env } from "./env";
 import { can } from "../shared/permissions";
-import { mentionsIn, type CommentOp } from "./base/comments";
+import { MENTION, mentionsIn, type CommentOp } from "./base/comments";
 import { failure } from "./hosting";
 import { deliverMentions, withdrawComment } from "./notifications";
 
@@ -100,6 +100,18 @@ commentRoutes.get("/bases/:base/records/:table/:row/comments", async c => {
   const a = await access(c);
   c.header("Cache-Control", "private, no-store");
   return c.json(unwrap(await a.stub.comments(c.req.param("table"), rowId(c), before(c))));
+});
+
+// Resolve a mention preview only after checking the viewer's current record access.
+commentRoutes.get("/bases/:base/records/:table/:row/comments/:id", async c => {
+  const a = await access(c);
+  c.header("Cache-Control", "private, no-store");
+  const id = Number(c.req.param("id"));
+  if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(404, "Comment not found");
+  const comment = unwrap(await a.stub.commentDetail(c.req.param("table"), rowId(c), id));
+  const people = await mentionable(c.env, a.base.workspace_id, a.base.id, { ids: comment.mentions });
+  const names = new Map(people.map(person => [person.id, person.name]));
+  return c.json({ message: comment.body.replace(MENTION, (_, userId: string) => `@${names.get(userId) ?? "someone"}`) });
 });
 
 commentRoutes.post("/bases/:base/records/:table/:row/comments", async c => {

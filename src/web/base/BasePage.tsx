@@ -86,6 +86,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
   const dash = dashboardId ? client.dashboard(dashboardId) : undefined;
   const [dashRecord, setDashRecord] = useState<{ tableId: string; id: number } | null>(null);
   const [search, setSearch] = useState("");
+  const [gridTools, setGridTools] = useState<HTMLDivElement | null>(null);
   const expanded = routeSearch.record ?? null;
   const setExpanded = useCallback((id: number | null) => {
     void navigate({ to: ".", search: prev => ({ ...prev, record: id ?? undefined }), replace: true });
@@ -368,7 +369,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
         <LiveStatus client={client} />
         <HistoryButtons client={client} />
         <NotificationBell />
-        <Link to="/settings/$tab" params={{ tab: "members" }} search={{ ws: client.info.base.workspace_id }} className="btn btn-sm btn-share">Share</Link>
+        <Link to="/workspace/$workspaceId/settings/$tab" params={{ workspaceId: client.info.base.workspace_id, tab: "members" }} className="btn btn-sm btn-share">Share</Link>
       </header>
 
       <nav className="table-tabs" aria-label="Tables">
@@ -471,6 +472,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
                   view={view}
                   search={search}
                   setSearch={setSearch}
+                  gridToolsRef={setGridTools}
                   onAddRecord={async () => {
                     const created = await client.createRows(table.id, [{}]);
                     if (created[0]) setExpanded(created[0].id);
@@ -478,7 +480,7 @@ function BaseShell({ client, tableId: tableParam, viewId: viewParam, dashboardId
                 />}
                 <div className="view-content">
                   <Suspense fallback={<div className="center-page"><Spinner /></div>}>
-                    {view.type === "grid" && <GridView key={view.id} client={client} view={view} search={search} handlers={handlers} />}
+                    {view.type === "grid" && <GridView key={view.id} toolbar={gridTools} client={client} view={view} search={search} handlers={handlers} />}
                     {view.type === "kanban" && <KanbanView key={view.id} client={client} view={view} search={search} onExpand={setExpanded} />}
                     {view.type === "gallery" && <GalleryView key={view.id} client={client} view={view} search={search} onExpand={setExpanded} />}
                     {view.type === "calendar" && <CalendarView key={view.id} client={client} view={view} search={search} onExpand={setExpanded} />}

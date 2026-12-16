@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Button, Popover } from "../ui";
 import type { View } from "../../shared/types";
 import { COMPUTED_TYPES } from "../../shared/types";
 import { post } from "../api";
@@ -27,7 +29,8 @@ export interface GridRendererProps extends GridProps {
   toggleExcluded: (id: number) => void;
 }
 
-export default function GridView(props: GridProps) {
+export default function GridView({ toolbar, ...props }: GridProps & { toolbar: HTMLDivElement | null }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const { client, view, search, handlers } = props;
   useChannel(client.viewChannel(view.id));
   const state = client.viewState(view.id);
@@ -74,6 +77,7 @@ export default function GridView(props: GridProps) {
   function navigate(open: boolean) {
     if (!number.current?.reportValidity() || !grid) return;
     const index = number.current.valueAsNumber - 1;
+    setAnchor(null);
     if (open) void grid.resolve([index]).then(([id]) => handlers.onExpand(id), toastError);
     else setJump({ y: layout.displayIndex(index) });
   }
@@ -93,6 +97,13 @@ export default function GridView(props: GridProps) {
     finally { setBusy(false); }
   }
   return <>
+    {toolbar && createPortal(
+      <Button small variant="ghost" icon="dots" title="Record actions" aria-label="Record actions" aria-expanded={!!anchor}
+        onClick={e => setAnchor(anchor ? null : e.currentTarget)}>
+        {excluded && `${total - excluded.size} selected`}
+      </Button>, toolbar
+    )}
+    {anchor && <Popover anchor={anchor} onClose={() => setAnchor(null)} width={320}>
     <div className="row grid-navigation" role="group" aria-label="Record navigation">
       <button className="btn btn-sm" aria-pressed={list} disabled={!!excluded} onClick={() => setListOverride(!list)}>Record list</button>
       {!list && <>
@@ -113,6 +124,7 @@ export default function GridView(props: GridProps) {
       </> : <button className="btn btn-sm" disabled={!state?.total || state.loading || grid.signal.aborted} onClick={() => select({ grid, excluded: new Set(), filters: view.config.filters, search })}>Select all matching</button>)}
       </>}
     </div>
+    </Popover>}
     {list ? <RecordList key={search} client={client} view={view} onOpen={handlers.onExpand} /> : <GlideGrid {...props} layout={layout} collapsed={collapsed} setCollapsed={setCollapsed} jump={jump} excluded={excluded} toggleExcluded={toggleExcluded} />}
     {summaries.length > 0 && <footer className="grid-summaries" aria-label="View summaries" tabIndex={0}>
       <strong>All matching records</strong>{summaries}

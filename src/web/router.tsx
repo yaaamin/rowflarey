@@ -1,5 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef } from "react";
-import { createRootRoute, createRoute, createRouter, Outlet, useRouter, useRouterState, type ErrorComponentProps } from "@tanstack/react-router";
+import { get, type Me } from "./api";
+import { createRootRoute, createRoute, createRouter, Outlet, redirect, useRouter, useRouterState, type ErrorComponentProps } from "@tanstack/react-router";
 import { Spinner, Toasts } from "./ui";
 import { authSearch, settingsSearch, workspaceSearch } from "./route-search";
 
@@ -12,6 +13,7 @@ const Reset = lazy(() => import("./pages/Auth").then(m => ({ default: m.Reset })
 const Verify = lazy(() => import("./pages/Auth").then(m => ({ default: m.Verify })));
 const Invite = lazy(() => import("./pages/Auth").then(m => ({ default: m.Invite })));
 const Settings = lazy(() => import("./pages/Settings"));
+const Notifications = lazy(() => import("./pages/Notifications"));
 const PublicForm = lazy(() => import("./pages/PublicForm"));
 const SharedView = lazy(() => import("./pages/SharedView"));
 const BasePage = lazy(() => import("./base/BasePage"));
@@ -66,6 +68,27 @@ const rootRoute = createRootRoute({
 });
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", validateSearch: settingsSearch, component: HomeRoute });
 function HomeRoute() { return <Home workspaceId={homeRoute.useSearch().ws} />; }
+const notificationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "notifications",
+  component: NotificationsRoute,
+  beforeLoad: async () => {
+    const me = await get<Me>("/api/auth/me");
+    if (!me.user) throw redirect({ to: "/login", search: { next: "/notifications" } });
+    return { userId: me.user.id };
+  },
+});
+function NotificationsRoute() {
+  const { userId } = notificationsRoute.useRouteContext();
+  return <Notifications userId={userId} />;
+}
+const workspaceSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute, path: "workspace/$workspaceId/settings/$tab",
+  component: function WorkspaceSettingsRoute() {
+    const { workspaceId, tab } = workspaceSettingsRoute.useParams();
+    return <Home workspaceId={workspaceId} settingsTab={tab} />;
+  },
+});
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: "setup", component: Setup });
 export const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: "login", validateSearch: authSearch, component: Login });
 const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: "signup", validateSearch: authSearch, component: Signup });
@@ -105,7 +128,7 @@ const automationsRoute = createRoute({ getParentRoute: () => workspaceRoute, pat
 const automationRoute = createRoute({ getParentRoute: () => workspaceRoute, path: "automations/$autoId" });
 
 export const routeTree = rootRoute.addChildren([
-  homeRoute, setupRoute, loginRoute, signupRoute, forgotRoute, resetRoute, verifyRoute, inviteRoute,
+  homeRoute, notificationsRoute, workspaceSettingsRoute, setupRoute, loginRoute, signupRoute, forgotRoute, resetRoute, verifyRoute, inviteRoute,
   settingsRoute.addChildren([settingsIndex, settingsTab]), formRoute, shareRoute,
   workspaceRoute.addChildren([workspaceIndex, tableRoute, viewRoute, dashboardRoute, automationsRoute, automationRoute]),
 ]);

@@ -52,6 +52,11 @@ export interface NotificationPage {
   unread: number;
 }
 
+/** Toast previews must not overwrite a newer unread count. */
+export function listUnreadNotifications() {
+  return get<NotificationPage>("/api/notifications?unread=1");
+}
+
 export async function listNotifications(before?: number): Promise<NotificationPage> {
   const page = await get<NotificationPage>(`/api/notifications${before ? `?before=${before}` : ""}`);
   set(page.unread);

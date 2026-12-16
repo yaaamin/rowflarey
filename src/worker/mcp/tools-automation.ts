@@ -48,7 +48,10 @@ const baseStep = z.object({
   method: z.enum(HTTP_METHODS).optional(),
   url: z.string().optional(),
   headers: z.record(z.string(), z.string()).optional(),
-  body: z.string().optional().describe("HTTP body or email message"),
+  body: z.string().optional().describe("HTTP body, email or notification message"),
+  audience: z.enum(["selected", "all"]).optional().describe("Notification recipients. All means everyone with base access."),
+  userIds: z.array(z.string()).optional(),
+  groupIds: z.array(z.string()).optional().describe("Base policy groups to notify"),
   provider: z.enum(MAIL_PROVIDERS).optional(),
   to: z.string().optional(),
   cc: z.string().optional(),
@@ -173,6 +176,8 @@ function toSteps(schema: Schema, trigger: Trigger, steps: StepIn[]): Step[] {
       }
       case "http":
         return { id, type: "http", method: s.method ?? "POST", url: tpl(s.url), headers: Object.entries(s.headers ?? {}).map(([k, v]) => [k, tpl(v)]), body: s.body === undefined ? undefined : tpl(s.body) };
+      case "notification":
+        return { id, type: "notification", audience: s.audience ?? "selected", userIds: s.userIds ?? [], groupIds: s.groupIds ?? [], subject: tpl(s.subject), body: tpl(s.body) };
       case "email":
         return { id, type: "email", provider: s.provider ?? "system", to: tpl(s.to), cc: s.cc === undefined ? undefined : tpl(s.cc), subject: tpl(s.subject), body: tpl(s.body), format: s.format ?? "text" };
       case "ai":
@@ -233,6 +238,9 @@ function describe(x: Ctx, a: Automation) {
       case "http":
         Object.assign(out, { method: s.method, url: show(s.url), headers: Object.fromEntries(s.headers.map(([k, v]) => [k, show(v)])) });
         if (s.body !== undefined) out.body = show(s.body);
+        break;
+      case "notification":
+        Object.assign(out, { audience: s.audience, userIds: s.userIds, groupIds: s.groupIds, subject: show(s.subject), body: show(s.body) });
         break;
       case "email":
         Object.assign(out, { provider: s.provider, to: show(s.to), subject: show(s.subject), body: show(s.body), format: s.format });
@@ -295,7 +303,7 @@ export function registerAutomationTools(server: McpServer, c: AppContext) {
       description:
         "Create an automation from a trigger and steps, naming tables and fields. It starts switched off unless enabled is true. " +
         "Triggers: recordCreated, recordUpdated, recordMatches, schedule, dateReached, webhook, button. " +
-        "Steps run in order: createRecord, updateRecords, findRecords, http, email, branch (one level, with then and else). " +
+        "Steps run in order: createRecord, updateRecords, findRecords, http, email, notification (subject, body, userIds and groupIds or audience all), branch (one level, with then and else). " +
         TEMPLATE_HELP,
       inputSchema: { baseId: z.string(), name: z.string().min(1).max(100), trigger: triggerSchema, steps: z.array(stepSchema).max(25).optional(), enabled: z.boolean().optional() },
       annotations: WRITE,

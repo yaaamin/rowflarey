@@ -388,17 +388,18 @@ export type ServerMessage =
 /** An in-app notification, newest first in the inbox. */
 export interface AppNotification {
   id: string;
-  kind: "mention";
+  kind: "mention" | "automation";
+  limitedReader?: boolean;
   workspaceId: string;
   baseId: string;
   baseName: string;
-  tableId: string;
-  rowId: number;
-  commentId: number;
+  tableId: string | null;
+  rowId: number | null;
+  commentId: number | null;
   actorId: string;
   actorName: string;
   recordTitle: string;
-  /** Empty for restricted bases and bases with a data policy. */
+  /** Notification message or comment excerpt. Restricted mentions omit the excerpt. */
   excerpt: string;
   createdAt: number;
   readAt: number | null;

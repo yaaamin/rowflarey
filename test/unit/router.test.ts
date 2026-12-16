@@ -31,6 +31,7 @@ describe("route resolution", () => {
   it.each([
     ["/", "/"], ["/setup", "/setup"], ["/login", "/login"], ["/signup", "/signup"], ["/forgot", "/forgot"], ["/reset", "/reset"], ["/verify", "/verify"],
     ["/invite/i", "/invite/$inviteId"], ["/settings", "/settings/"], ["/settings/billing", "/settings/$tab"],
+    ["/workspace/w/settings/members", "/workspace/$workspaceId/settings/$tab"],
     ["/base/b", "/base/$baseId/"], ["/base/b/t", "/base/$baseId/$tableId"], ["/base/b/t/v", "/base/$baseId/$tableId/$viewId"],
     ["/base/b/dash/d", "/base/$baseId/dash/$dashId"], ["/base/b/automations", "/base/$baseId/automations"],
     ["/base/b/automations/a", "/base/$baseId/automations/$autoId"], ["/form/f", "/form/$shareId"], ["/share/s", "/share/$shareId"],

@@ -58,6 +58,14 @@ export class RecordComments {
     return row;
   }
 
+  detail(tableId: string, rowId: number, id: number): RecordComment {
+    const row = this.get(id);
+    if (row.table_id !== tableId || row.row_id !== rowId || row.deleted_at || !this.recordExists(tableId, rowId)) {
+      throw new CommentError("Comment not found", 404);
+    }
+    return toComment(row);
+  }
+
   /** Newest page first; pass `next` as `before` for older comments. Each page is returned oldest first. */
   list(tableId: string, rowId: number, before?: number): { comments: RecordComment[]; next: number | null; total: number } {
     const rows = this.sql.exec(`SELECT * FROM _comments WHERE table_id=? AND row_id=? ${before ? "AND id<?" : ""} ORDER BY id DESC LIMIT ?`,

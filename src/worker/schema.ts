@@ -15,7 +15,9 @@ import m0010 from "../../migrations/0010_service_accounts.sql";
 import m0011 from "../../migrations/0011_enterprise.sql";
 import m0012 from "../../migrations/0012_notifications.sql";
 
-const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007], [8, m0008], [9, m0009], [10, m0010], [11, m0011], [12, m0012]];
+import m0013 from "../../migrations/0013_automation_notifications.sql";
+
+const MIGRATIONS: [number, string][] = [[1, m0001], [2, m0002], [3, m0003], [4, m0004], [5, m0005], [6, m0006], [7, m0007], [8, m0008], [9, m0009], [10, m0010], [11, m0011], [12, m0012], [13, m0013]];
 
 let ready: Promise<void> | null = null;
 
@@ -46,6 +48,11 @@ export async function migrateDatabase(env: Env) {
   const current = row?.v ?? 0;
   for (const [version, sql] of MIGRATIONS) {
     if (version <= current) continue;
+    // External migrations may already have rebuilt the inbox. Never copy it twice.
+    if (version === 13 && await env.DB.prepare("SELECT 1 FROM pragma_table_info('notifications') WHERE name='delivery_id'").first()) {
+      await env.DB.prepare("INSERT OR IGNORE INTO _rowflare_schema VALUES (?, ?)").bind(version, Date.now()).run();
+      continue;
+    }
     const statements = sql
       .split(/;\s*(?:\n|$)/)
       .map(s => s.replace(/^\s*--.*$/gm, "").trim())

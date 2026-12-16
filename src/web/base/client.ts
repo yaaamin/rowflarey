@@ -669,7 +669,7 @@ export class BaseClient {
    * Edits cells. Values must already be in stored form unless typecast is set (paste, CSV),
    * in which case the server converts them and the cache waits for its answer.
    */
-  async updateCells(tableId: string, updates: { id: number; cells: Cells; revision?: number }[], opts: { typecast?: boolean; undo?: boolean; label?: string; onChanged?: () => void } = {}) {
+  async updateCells(tableId: string, updates: { id: number; cells: Cells; revision?: number }[], opts: { typecast?: boolean; undo?: boolean; label?: string; onChanged?: () => void; onSaved?: () => void } = {}) {
     if (!updates.length) return;
     const original = await this.snapshots(tableId, updates.map(u => u.id)).catch(toastError);
     if (!original) return;
@@ -701,6 +701,8 @@ export class BaseClient {
         this.history.push({ label: opts.label ?? "Edit", undo: () => apply("before"), redo: () => apply("after") });
       }
       if (edits.length && !this.closed) opts.onChanged?.();
+      // A successful no-op also completes an explicit save.
+      if (!this.closed) opts.onSaved?.();
     } catch (e) {
       toastError(e);
     }

@@ -2,7 +2,7 @@ import { Combobox } from "../Combobox";
 import { useAppearance } from "../preferences";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, del, get, getConfig, patch, post, type Me, type WorkspaceInfo } from "../api";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { router, settingsRoute } from "../router";
 import { productName } from "../../shared/product";
 import { Avatar, Button, confirmDialog, copyText, Icon, Logo, Spinner } from "../ui";
@@ -14,39 +14,46 @@ import { Billing } from "./Billing";
 import { InstanceDirectory } from "./InstanceDirectory";
 import { Sessions } from "./Sessions";
 import { NotificationSettings } from "./NotificationSettings";
+import { NotificationToasts } from "../NotificationBell";
 import { can, roles, type TokenLevel } from "../../shared/permissions";
 import type { BaseRow } from "../../shared/workspaces";
 import "./pages.css";
 
-type Tab = "account" | "tokens" | "members" | "email" | "ai" | "billing" | "instance" | "directory";
-
-const TABS: { id: Tab; label: string; icon: string }[] = [
+const ACCOUNT_TABS = [
   { id: "account", label: "Account", icon: "user" },
   { id: "tokens", label: "API tokens", icon: "link" },
-  { id: "members", label: "Members", icon: "user2" },
-  { id: "email", label: "Email sending", icon: "email" },
-  { id: "ai", label: "AI services", icon: "sparkle" },
-  { id: "billing", label: "Billing", icon: "chart" },
   { id: "instance", label: "Instance", icon: "settings" },
   { id: "directory", label: "Directory", icon: "user2" },
 ];
 
-/** Tabs about one workspace: they take ?ws= and show a workspace picker. */
-const WS_TABS: Tab[] = ["members", "email", "ai", "billing"];
+const WORKSPACE_TABS = [
+  { id: "members", label: "Members", icon: "user2" },
+  { id: "email", label: "Email sending", icon: "email" },
+  { id: "ai", label: "AI services", icon: "sparkle" },
+  { id: "billing", label: "Billing", icon: "chart" },
+];
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const fmtDate = (ts: number | null | undefined) => (ts ? new Date(ts).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "-");
 
 export default function Settings({ tab }: { tab: string }) {
+  const { ws } = settingsRoute.useSearch();
+  // Older bookmarks and hosted billing returns use /settings/$tab?ws=...
+  if (WORKSPACE_TABS.some(t => t.id === tab)) {
+    return ws ? <Navigate replace to="/workspace/$workspaceId/settings/$tab" params={{ workspaceId: ws, tab }} /> : <Navigate replace to="/" />;
+  }
+  return <AccountSettings tab={tab} />;
+}
+
+function AccountSettings({ tab }: { tab: string }) {
   const navigate = useNavigate();
-  const { ws: wsParam } = settingsRoute.useSearch();
   const [me, setMe] = useState<Me | null>(null);
   const { choice, setChoice } = useAppearance(me?.user?.id);
-  const [billing, setBilling] = useState(false);
   const [oidc, setOidc] = useState(false);
   const [passwords, setPasswords] = useState(true);
-  const tabs = TABS.filter(t => (t.id !== "billing" || billing) && (!["instance", "directory"].includes(t.id) || me?.user?.instanceAdmin));
-  const active: Tab = tabs.some(t => t.id === tab) ? (tab as Tab) : "account";
+  const tabs = ACCOUNT_TABS.filter(t => !["instance", "directory"].includes(t.id) || me?.user?.instanceAdmin);
+  const current = tabs.find(t => t.id === tab) ?? ACCOUNT_TABS[0]!;
+  const active = current.id;
 
   const reload = () =>
     get<Me>("/api/auth/me").then(m => {
@@ -58,7 +65,6 @@ export default function Settings({ tab }: { tab: string }) {
     reload().catch(toastError);
     getConfig()
       .then(c => {
-        setBilling(c.billing);
         setOidc(!!c.oidc);
         setPasswords(!c.oidc && c.emailAuth === "password");
       })
@@ -66,31 +72,25 @@ export default function Settings({ tab }: { tab: string }) {
   }, []);
 
   if (!me?.user) return <div className="center-page"><Spinner size={24} /></div>;
-  const ws = me.workspaces.find(w => w.id === wsParam) ?? me.workspaces[0] ?? null;
 
   return (
     <div className="app-page">
+      <NotificationToasts />
       <header className="topbar">
         <Link to="/" className="brand"><Logo size={24} /> <span className="brand-text">{productName}</span></Link>
         <span className="topbar-sep" />
         <Link to="/" className="btn btn-ghost btn-sm"><Icon name="back" size={14} /> Back to bases</Link>
       </header>
       <div className="settings-wrap">
-        <nav className="settings-nav" aria-label="Settings">
+        <nav className="settings-nav" aria-label="Account settings">
           {tabs.map(t => (
-            <Link key={t.id} to="/settings/$tab" params={{ tab: t.id }} search={{ ws: WS_TABS.includes(t.id) ? ws?.id : undefined }} aria-current={active === t.id ? "page" : undefined}>
+            <Link key={t.id} to="/settings/$tab" params={{ tab: t.id }} aria-current={active === t.id ? "page" : undefined}>
               <Icon name={t.icon} size={15} /> {t.label}
             </Link>
           ))}
         </nav>
         <main className="settings-main">
-          <h1>{TABS.find(t => t.id === active)!.label}</h1>
-          {WS_TABS.includes(active) && me.workspaces.length > 1 && ws && (
-            <div className="narrow">
-              <label className="field-label" htmlFor="ws-select">Workspace</label>
-              <Combobox id="ws-select" className="input" value={ws.id} onValueChange={value => navigate({ to: "/settings/$tab", params: { tab: active }, search: { ws: value } })} options={[...(me.workspaces.map(w => ({ value: w.id, label: String((w.name) ?? "") })) ?? [])]} />
-            </div>
-          )}
+          <h1>{current.label}</h1>
           {active === "account" && <Account me={me} onSaved={reload} passwords={passwords} />}
           {active === "account" && <section className="card section">
             <h2>Appearance</h2>
@@ -107,15 +107,31 @@ export default function Settings({ tab }: { tab: string }) {
           {active === "tokens" && <Tokens workspaces={me.workspaces} />}
           {active === "instance" && <InstanceAccess />}
           {active === "directory" && me.user.instanceAdmin && <InstanceDirectory oidc={oidc} user={me.user} passwords={passwords} reload={reload} />}
-          {WS_TABS.includes(active) && !ws && <div className="page-note">You are not a member of any workspace.</div>}
-          {active === "members" && ws && <Members key={ws.id} ws={ws} meId={me.user.id} onChanged={reload} />}
-          {active === "email" && ws && <MailSettings key={ws.id} ws={ws} />}
-          {active === "ai" && ws && <AiSettings key={ws.id} ws={ws} />}
-          {active === "billing" && ws && <Billing key={ws.id} ws={ws} />}
         </main>
       </div>
     </div>
   );
+}
+
+export function WorkspaceSettings({ ws, tab, meId, billing, onChanged }: {
+  ws: WorkspaceInfo; tab: string; meId: string; billing: boolean | undefined; onChanged: () => Promise<void>;
+}) {
+  const tabs = WORKSPACE_TABS.filter(t => t.id !== "billing" || billing);
+  const active = tabs.find(t => t.id === tab)?.id;
+  return <div className="settings-main workspace-settings">
+    <Link to="/" search={{ ws: ws.id }} className="btn btn-ghost btn-sm"><Icon name="back" size={14} /> Back to bases</Link>
+    <h1>{ws.name} workspace settings</h1>
+    <nav className="settings-nav" aria-label="Workspace settings">
+      {tabs.map(t => <Link key={t.id} to="/workspace/$workspaceId/settings/$tab" params={{ workspaceId: ws.id, tab: t.id }} aria-current={active === t.id ? "page" : undefined}>
+        <Icon name={t.icon} size={15} /> {t.label}
+      </Link>)}
+    </nav>
+    {!active && !(tab === "billing" && billing === undefined) && <div className="page-note">This setting is unavailable.</div>}
+    {active === "members" && <Members ws={ws} meId={meId} onChanged={onChanged} />}
+    {active === "email" && <MailSettings ws={ws} />}
+    {active === "ai" && <AiSettings ws={ws} />}
+    {active === "billing" && <Billing ws={ws} />}
+  </div>;
 }
 
 type InstanceSettings = { signupPolicy: "invite_only" | "open" };

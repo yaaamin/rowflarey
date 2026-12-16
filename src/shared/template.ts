@@ -208,6 +208,8 @@ export function stepTemplates(st: Step): string[] {
       return [st.url, ...(st.headers ?? []).map(h => h[1]), ...(st.body !== undefined ? [st.body] : [])];
     case "email":
       return [st.to, st.cc ?? "", st.subject, st.body];
+    case "notification":
+      return [st.subject, st.body];
     case "branch":
       return st.conditions.flatMap(c => [c.left, c.right ?? ""]);
     case "ai":
@@ -221,6 +223,7 @@ const OUTPUT_KEYS: Record<Step["type"], string[]> = {
   findRecords: ["record", "records", "count"],
   http: ["status", "body"],
   email: ["messageId"],
+  notification: ["count"],
   branch: ["matched"],
   ai: ["text", "json"],
 };

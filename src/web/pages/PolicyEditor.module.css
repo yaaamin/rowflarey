@@ -1,0 +1,44 @@
+.editor { overflow-wrap: anywhere; }
+.editor p { margin: 0; line-height: 1.5; color: var(--ink-2); }
+.editor h3 { margin-top: 8px; font-size: 15px; }
+.editor fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.editor legend { padding: 0 6px; font-weight: 600; }
+.editor :global(.btn) { justify-content: center; min-height: 34px; }
+.editor :global(.input) { min-width: 0; }
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.choice:hover { background: var(--panel-2); }
+.choice:has([data-checked]) { background: var(--accent-bg); border-color: var(--accent-line); }
+.choice:has([data-disabled]) { cursor: not-allowed; opacity: .6; }
+.choice small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+.box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 5px;
+  background: var(--panel);
+  color: white;
+  line-height: 0;
+}
+.box[data-checked] { background: var(--accent); border-color: var(--accent); }
+.box svg { stroke-width: 3; }
+.disclosure { border: 1px solid var(--line); border-radius: 8px; }
+.trigger, .item { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; text-align: left; }
+.disclosure > .trigger { width: 100%; padding: 11px 12px; border: none; background: transparent; border-radius: inherit; font-weight: 550; }
+.trigger:hover { background: var(--panel-2); }
+.trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.disclosure :global(.stack) { padding: 8px 12px 12px; gap: 8px; }
+.positioner { z-index: 1000; }
+.popup { width: var(--anchor-width); max-height: min(260px, var(--available-height)); overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); }
+.item { padding: 9px 10px; border-radius: 5px; overflow-wrap: anywhere; }
+.item[data-highlighted] { background: var(--selection); outline: none; }

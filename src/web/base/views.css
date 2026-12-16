@@ -196,13 +196,15 @@
 .cal-side-item { padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .cal-side-item[draggable="true"] { cursor: grab; }
 .cal-wk { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.cal-wk-head, .cal-wk-allday { position: relative; display: grid; grid-template-columns: 56px repeat(7, 1fr); border-bottom: 1px solid var(--line); }
+/* Reserve the same scrollbar width in the fixed rows and the scrolling hours. */
+.cal-wk-head, .cal-wk-allday, .cal-wk-body { display: grid; grid-template-columns: 56px repeat(7, minmax(0, 1fr)); scrollbar-gutter: stable; }
+.cal-wk-head, .cal-wk-allday { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
 .cal-wk-day { padding: 6px 8px; border-left: 1px solid var(--line); font-size: 12px; font-weight: 600; }
 .cal-wk-day.today { color: var(--accent-ink); }
 .cal-gutter { padding: 6px; font-size: 11px; color: var(--muted); }
 .cal-wk-cell { border-left: 1px solid var(--line); }
 .cal-wk-bars { left: 56px; }
-.cal-wk-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 56px repeat(7, 1fr); }
+.cal-wk-body { flex: 1; min-height: 0; overflow-y: auto; }
 .cal-wk-hours > div { box-sizing: border-box; padding-right: 6px; text-align: right; font-size: 11px; color: var(--muted); transform: translateY(-7px); }
 .cal-wk-col { position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, var(--line) 0, var(--line) 1px, transparent 1px, transparent 40px); }
 .cal-event { position: absolute; left: 3px; right: 3px; padding: 2px 6px; box-sizing: border-box; overflow: hidden; border: 1px solid var(--line-2); border-radius: 6px; background: var(--selection); font-size: 12px; cursor: pointer; }

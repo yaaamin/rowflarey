@@ -79,8 +79,8 @@ export default function AiFieldOptions({ client, tableId, field, type, setType, 
   if (services && !services.length) {
     return (
       <div className="ai-options">
-        <p className="muted small">No AI services yet. A workspace owner can add one in Settings, AI services.</p>
-        {client.info.role === "owner" && <Link to="/settings/$tab" params={{ tab: "ai" }} search={{ ws: client.info.base.workspace_id }}>Open AI services</Link>}
+        <p className="muted small">No AI services yet. A workspace owner can add one in Workspace settings under AI services.</p>
+        {client.info.role === "owner" && <Link to="/workspace/$workspaceId/settings/$tab" params={{ workspaceId: client.info.base.workspace_id, tab: "ai" }}>Open AI services</Link>}
       </div>
     );
   }

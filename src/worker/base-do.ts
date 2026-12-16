@@ -33,6 +33,7 @@ import { addUsage, callDeps, loadService, markRejected, workersLeft } from "./ai
 import { detectTriggers, flushTriggers } from "./auto/triggers";
 import { AutomationEngine } from "./auto/engine";
 import { NO_NET, StepError, type AiStepRequest, type Net } from "./auto/types";
+import { deliverAutomationNotification } from "./notifications";
 import { createNet } from "./auto/net";
 import { LIMITS, RECORD_SOURCES, type Automation, type AutomationOp, type AutomationRun, type RunStatus } from "../shared/automations";
 import type { AggregateInput, AggregateResult, GroupKey } from "./base/aggregate";
@@ -207,6 +208,11 @@ export class BaseDO extends DurableObject<Env> {
       for (const tableId of new Set(w.rows.map(r => r.tableId))) this.engine.touchDates(tableId, w.rows.filter(r => r.tableId === tableId));
     };
     this.net = createNet(env, () => this.workspaceId(), { ai: (req, timeoutMs) => this.automationAi(req, timeoutMs) });
+    this.net.notify = async request => {
+      const recipients = await deliverAutomationNotification(env, this.store.meta("baseId")!, request);
+      this.notifyUsers(recipients);
+      return recipients.length;
+    };
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
   }
 
@@ -459,6 +465,13 @@ export class BaseDO extends DurableObject<Env> {
       if (e instanceof CommentError) return { ok: false, error: e.message, status: e.status };
       throw e;
     }
+  }
+
+  commentDetail(tableId: string, rowId: number, id: number): Result<ReturnType<RecordComments["detail"]>> {
+    return this.commentSafe(() => {
+      if (!this.store.maybeTable(tableId)) throw new CommentError("Table not found", 404);
+      return this.commentStore.detail(tableId, rowId, id);
+    });
   }
 
   comments(tableId: string, rowId: number, before?: number): Result<ReturnType<RecordComments["list"]>> {

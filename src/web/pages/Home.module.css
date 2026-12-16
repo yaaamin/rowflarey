@@ -16,11 +16,13 @@
 .switcher { min-width: 0; max-width: 36ch; gap: 8px; padding: 6px 10px; background: var(--panel-2); font-weight: 550; }
 .switcher span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .account { margin-left: auto; border-radius: 50%; }
-.options { flex: none; width: var(--control); height: var(--control); justify-content: center; margin-right: 12px; color: var(--ink-2); }
-.sectionTitle { font-size: 14px; margin: 20px 0 8px; }
-.options[aria-pressed] { font-size: 20px; }
-.options[aria-pressed="true"] { color: #c98a00; }
-.options { margin-right: 8px; border-radius: 6px; }
+.options { flex: none; width: var(--control); height: var(--control); justify-content: center; margin-right: 8px; color: var(--ink-2); }
+.sectionTitle { font-size: 14px; margin: 4px 0 -8px; }
+.options[aria-pressed] { color: var(--muted); }
+.options[aria-pressed] svg { stroke-width: 2; }
+.options[aria-pressed="true"], .options[aria-pressed]:hover { color: #b77906; }
+.options[aria-pressed="true"] svg { fill: #fbbf24; }
+.options[aria-haspopup] svg { stroke-width: 3; }
 .options:hover, .options[data-popup-open], .switcher:hover, .account:hover { background: var(--chip); }
 .positioner { z-index: 100; }
 .popup {
@@ -32,12 +34,13 @@
   border-radius: 12px;
   padding: var(--space);
   background: var(--panel);
-  box-shadow: 0 8px 28px #09132921;
+  box-shadow: 0 2px 4px #09132908, 0 10px 24px #09132914;
 }
 .popup [role="menuitem"] { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius); cursor: pointer; overflow-wrap: anywhere; }
 .popup [data-highlighted] { background: var(--selection); outline: none; }
 .popup [role="separator"] { height: 1px; margin: 4px; background: var(--line); }
 .danger { color: var(--danger); }
+.popup .danger[data-highlighted] { background: color-mix(in srgb, var(--danger) 9%, transparent); }
 
 /* A workspace sidebar beside the base list; narrow screens use the switcher instead. */
 .shell { flex: 1; min-height: 0; display: flex; }
@@ -61,14 +64,16 @@
 }
 .main { width: min(1160px, 100% - 40px); margin: 0 auto; padding: clamp(24px, 4vw, 40px) 0; align-content: start; }
 .main, .directory { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
-.heading { gap: 12px; flex-wrap: wrap; padding-bottom: 12px; }
+.heading { gap: 12px; flex-wrap: wrap; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+.heading :global(.btn) { margin-left: auto; color: var(--ink-2); text-decoration: none; background: var(--panel); border-color: var(--line); border-radius: 8px; min-height: 34px; padding-inline: 12px; }
+.heading :global(.btn):hover { background: var(--chip); }
 .heading h1 { font-size: clamp(22px, 2.4vw, 28px); letter-spacing: -.02em; overflow-wrap: anywhere; }
 .toolbar { gap: 12px; flex-wrap: wrap; }
 .toolbar h2 { margin-right: auto; font-size: 16px; }
 .layoutToggle { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--panel-2); }
 .layoutToggle button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .layoutToggle button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
-.toolbar h2 span { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: var(--space); }
+.toolbar h2 span { display: inline-block; padding: 2px 8px; border-radius: 12px; background: var(--chip); font-size: 12px; color: var(--ink-2); font-weight: 550; margin-left: var(--space); vertical-align: middle; }
 .toolbar :global(.btn) { height: var(--control); }
 .search { gap: 8px; height: var(--control); padding: 0 12px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); }
 .search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -82,6 +87,16 @@
 .open small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 /* The tile is the base color; dark initials stay readable on the pale base colors in use. */
 .tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; font-size: 15px; font-weight: 650; color: var(--chip-ink); background: var(--chip); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); }
+@media (min-width: 601px) {
+  .list[data-layout="grid"] { gap: 16px; }
+  .list[data-layout="grid"] .card { position: relative; border-radius: 14px; }
+  .list[data-layout="grid"] .open { align-self: stretch; flex-direction: column; align-items: flex-start; gap: 20px; padding: 18px; }
+  .list[data-layout="grid"] .open strong { font-size: 16px; letter-spacing: -.015em; }
+  .list[data-layout="grid"] .open small { margin-top: 5px; }
+  .list[data-layout="grid"] .tile { width: 44px; height: 44px; border-radius: 12px; font-size: 17px; }
+  .list[data-layout="grid"] .options { position: absolute; top: 14px; right: 12px; margin: 0; }
+  .list[data-layout="grid"] .options[aria-pressed]:has(~ .options) { right: calc(16px + var(--control)); }
+}
 .list[data-layout="list"] { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .list[data-layout="list"] .card, .list[data-layout="list"] .card:hover { border: 0; border-radius: 0; box-shadow: none; }
 .list[data-layout="list"] .card + .card { border-top: 1px solid var(--line); }
@@ -98,8 +113,11 @@
   .bar { gap: 12px; padding: 8px 16px; }
   .brand span { display: none; }
   .main { width: calc(100% - 32px); }
+  .heading :global(.btn) { margin-left: 0; }
   .toolbar { display: grid; grid-template-columns: 1fr auto; }
-  .search { grid-row: 2; grid-column: 1 / -1; }
+  .toolbar :global(.btn) { grid-row: 1; grid-column: 2; }
+  .search { grid-row: 2; grid-column: 1; min-width: 0; }
+  .layoutToggle { grid-row: 2; grid-column: 2; justify-self: end; }
   .list { gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
   .card, .card:hover { border: 0; border-radius: 12px; box-shadow: none; }
   .card + .card { border-top: 1px solid var(--line); }

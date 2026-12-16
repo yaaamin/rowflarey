@@ -4,7 +4,7 @@ import { COMPUTED_TYPES } from "./types";
 
 export const TRIGGER_TYPES = ["recordCreated", "recordUpdated", "recordMatches", "schedule", "dateReached", "webhook", "button"] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
-export const STEP_TYPES = ["createRecord", "updateRecords", "findRecords", "http", "email", "branch", "ai"] as const;
+export const STEP_TYPES = ["createRecord", "updateRecords", "findRecords", "http", "email", "notification", "branch", "ai"] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export type HttpMethod = (typeof HTTP_METHODS)[number];
@@ -60,6 +60,7 @@ export type Step =
   | { id: string; type: "updateRecords"; target: string; tableId: string; values: Record<string, Template> }
   | { id: string; type: "findRecords"; tableId: string; conditions?: FilterSpec; sort?: SortSpec[]; limit: number }
   | { id: string; type: "http"; method: HttpMethod; url: Template; headers: [string, Template][]; body?: Template }
+  | { id: string; type: "notification"; audience: "selected" | "all"; userIds: string[]; groupIds: string[]; subject: Template; body: Template }
   | { id: string; type: "email"; provider: MailProvider; to: Template; cc?: Template; subject: Template; body: Template; format: "text" | "html" }
   | { id: string; type: "branch"; match: "all" | "any"; conditions: BranchCondition[]; then: Step[]; else: Step[] }
   | { id: string; type: "ai"; serviceId: string; model?: string; prompt: Template; output: "text" | "json" };
@@ -349,6 +350,12 @@ export function validateAutomation(cfg: AutomationConfig, s: AutomationSchema): 
         if (typeof st.url !== "string" || !st.url.trim()) return "Enter a URL";
         if (!Array.isArray(st.headers) || st.headers.length > 20 || st.headers.some(h => !Array.isArray(h) || typeof h[0] !== "string" || typeof h[1] !== "string")) return "Invalid headers";
         if (st.body !== undefined && typeof st.body !== "string") return "Invalid body";
+        return null;
+      case "notification":
+        if (st.audience !== "selected" && st.audience !== "all") return "Choose who to notify";
+        if (![st.userIds, st.groupIds].every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string" && id.trim()))) return "Invalid notification recipients";
+        if (st.audience === "selected" && !st.userIds.length && !st.groupIds.length) return "Choose at least one person or group";
+        if (typeof st.subject !== "string" || !st.subject.trim() || typeof st.body !== "string") return "Enter a notification title";
         return null;
       case "email":
         if (!has(MAIL_PROVIDERS, st.provider)) return "Choose how to send the email";

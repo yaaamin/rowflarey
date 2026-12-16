@@ -57,6 +57,9 @@
 .settings-nav a:hover { background: rgba(0, 0, 0, 0.04); color: var(--ink); }
 .settings-nav a[aria-current="page"] { background: var(--selection); color: var(--ink); font-weight: 600; }
 .settings-nav a { min-height: var(--control); }
+.workspace-settings { max-width: 800px; overflow-wrap: anywhere; }
+.workspace-settings > .btn { align-self: flex-start; }
+.workspace-settings .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
 .settings-main .section { border-radius: 14px; overflow-wrap: anywhere; }
 .settings-main .section h2 { font-size: 16px; }
 .settings-main .btn:not(.btn-sm) { min-height: var(--control); }

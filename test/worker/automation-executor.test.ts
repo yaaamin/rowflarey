@@ -61,6 +61,24 @@ async function execute(i: BaseDO, id: string, trigger: TriggerInfo, net: Net, op
 }
 
 describe("automation steps", () => {
+  it("renders notification templates and reports the number of recipients", async () => {
+    await withDO("ex-notification", async i => {
+      const { tasks, F, add, row } = setup(i);
+      const rid = row({ [F.name]: "Write docs", [F.points]: 3 });
+      const id = add({ trigger: { type: "recordCreated", tableId: tasks }, steps: [{
+        id: "s1", type: "notification", audience: "selected", userIds: ["u1"], groupIds: ["Docs"],
+        subject: `New task: {{trigger.record.${F.name}}}`, body: `Points: {{trigger.record.${F.points}}}`,
+      }] });
+      const { net } = fakeNet();
+      net.notify = async req => {
+        expect(req).toMatchObject({ subject: "New task: Write docs", body: "Points: 3", tableId: tasks, rowId: rid, groupIds: ["Docs"], userIds: ["u1"] });
+        return 2;
+      };
+      const out = await execute(i, id, { type: "recordCreated", tableId: tasks, recordId: rid, at: Date.now() }, net);
+      expect(out.steps[0].output).toEqual({ count: 2 });
+    });
+  });
+
   it("creates a record from the trigger record and links it back", async () => {
     await withDO("ex-create", async i => {
       const { s, tasks, log, F, add, row } = setup(i);

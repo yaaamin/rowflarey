@@ -1,9 +1,10 @@
-// In-app notifications for comment mentions, and their emails through the instance's own mail
+// Automation notifications stay in the app. Comment mentions can also use the instance's mail
 // (the account mailer). Workspace mail stays reserved for automation steps.
 import { Hono } from "hono";
 import { HttpError, requireUser, type AppContext, type BaseStub, type Vars } from "./access";
 import { instanceMailer, type AccountMail } from "./account-mail";
 import type { Env } from "./env";
+import type { NotificationRequest } from "./auto/types";
 import type { CommentChange } from "./base/comments";
 import { MENTION } from "./base/comments";
 import { randomId } from "../shared/ids";
@@ -20,9 +21,35 @@ const PAGE = 50;
 /** The recipient can still open the base: the same rules as the mention picker. */
 const canOpen = `EXISTS (SELECT 1 FROM members m WHERE m.workspace_id = n.workspace_id AND m.user_id = n.user_id
   AND NOT EXISTS (SELECT 1 FROM suspended_accounts x WHERE x.user_id = n.user_id)
-  AND (m.role = 'owner' OR NOT EXISTS (SELECT 1 FROM enterprise_policies e WHERE e.base_id = n.base_id))
+  AND (m.role = 'owner' OR (n.reader_revision IS NULL AND NOT EXISTS (SELECT 1 FROM enterprise_policies e WHERE e.base_id = n.base_id))
+    OR EXISTS (SELECT 1 FROM enterprise_policies p JOIN enterprise_members e ON e.base_id = p.base_id
+      WHERE p.base_id = n.base_id AND p.revision = n.reader_revision AND e.user_id = n.user_id AND e.workspace_id = n.workspace_id))
   AND (m.role = 'owner' OR NOT EXISTS (SELECT 1 FROM restricted_bases r WHERE r.base_id = n.base_id)
     OR EXISTS (SELECT 1 FROM base_readers br WHERE br.base_id = n.base_id AND br.user_id = n.user_id)))`;
+
+/** Resolve membership and check the policy grant in the same write. A resumed step keeps its original audience. */
+export async function deliverAutomationNotification(env: Env, baseId: string, req: NotificationRequest) {
+  const insert = env.DB.prepare(`INSERT INTO notifications
+    (id,user_id,workspace_id,base_id,table_id,row_id,kind,actor_id,actor_name,record_title,excerpt,created_at,delivery_id,reader_revision)
+    SELECT 'ntf_' || lower(hex(randomblob(16))), m.user_id,b.workspace_id,b.id,
+      CASE WHEN m.role='owner' OR p.revision IS NULL THEN ? END,
+      CASE WHEN m.role='owner' OR p.revision IS NULL THEN ? END,
+      'automation',?,?,?,?,?,?,CASE WHEN m.role!='owner' THEN p.revision END
+    FROM bases b JOIN members m ON m.workspace_id=b.workspace_id
+    LEFT JOIN enterprise_policies p ON p.base_id=b.id
+    LEFT JOIN enterprise_members e ON e.base_id=b.id AND e.workspace_id=b.workspace_id AND e.user_id=m.user_id
+    WHERE b.id=? AND NOT EXISTS (SELECT 1 FROM notifications WHERE base_id=b.id AND delivery_id=?)
+      AND (?='all' OR m.user_id IN (SELECT value FROM json_each(?)) OR e.group_id IN (SELECT value FROM json_each(?)))
+      AND NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id=m.user_id)
+      AND (m.role='owner' OR NOT EXISTS (SELECT 1 FROM restricted_bases WHERE base_id=b.id)
+        OR EXISTS (SELECT 1 FROM base_readers WHERE base_id=b.id AND user_id=m.user_id AND workspace_id=b.workspace_id))
+      AND (p.revision IS NULL OR ((m.role='owner' OR e.group_id IS NOT NULL) AND EXISTS
+        (SELECT 1 FROM json_each(p.policy,'$.automations') WHERE json_extract(value,'$.id')=? AND json_extract(value,'$.version')=?)))`)
+    .bind(req.tableId ?? null, req.rowId ?? null, req.automationId, req.name, req.subject, req.body, Date.now(), req.deliveryId,
+      baseId, req.deliveryId, req.audience, JSON.stringify(req.userIds), JSON.stringify(req.groupIds), req.automationId, req.version ?? null);
+  const [, recipients] = await env.DB.batch([insert, env.DB.prepare("SELECT user_id FROM notifications WHERE base_id=? AND delivery_id=?").bind(baseId, req.deliveryId)]);
+  return recipients.results.map(row => String(row.user_id));
+}
 
 /** Plain text of a comment with mentions written as names, cut to the excerpt length. */
 export function excerptOf(body: string, names: ReadonlyMap<string, string>) {
@@ -129,11 +156,12 @@ async function unreadCount(env: Env, userId: string) {
 }
 
 type NotificationRow = {
-  id: string; workspace_id: string; base_id: string; base_name: string; table_id: string; row_id: number; comment_id: number;
+  id: string; workspace_id: string; base_id: string; base_name: string; table_id: string | null; row_id: number | null; comment_id: number | null;
+  kind: AppNotification["kind"]; reader_revision: string | null;
   actor_id: string; actor_name: string; record_title: string; excerpt: string; created_at: number; read_at: number | null;
 };
 const toNotification = (r: NotificationRow): AppNotification => ({
-  id: r.id, kind: "mention", workspaceId: r.workspace_id, baseId: r.base_id, baseName: r.base_name, tableId: r.table_id, rowId: r.row_id,
+  id: r.id, kind: r.kind, limitedReader: !!r.reader_revision, workspaceId: r.workspace_id, baseId: r.base_id, baseName: r.base_name, tableId: r.table_id, rowId: r.row_id,
   commentId: r.comment_id, actorId: r.actor_id, actorName: r.actor_name, recordTitle: r.record_title, excerpt: r.excerpt,
   createdAt: r.created_at, readAt: r.read_at,
 });

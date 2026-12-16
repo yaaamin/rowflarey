@@ -13,7 +13,24 @@ import { matchProblem } from "../../shared/matches";
 import RecordPanel from "./RecordPanel";
 import { currentUnread, markRead } from "../notifications";
 
-export default function RecordModal({ client, view, rowId, onClose, onNavigate, onOpenRecord }: { client: BaseClient; view: View; rowId: number; onClose: () => void; onNavigate: (id: number) => void; onOpenRecord?: (tableId: string, id: number) => void }) {
+type RecordProps = { client: BaseClient; view: View; rowId: number; onClose: () => void; onNavigate: (id: number) => void; onOpenRecord?: (tableId: string, id: number) => void };
+type Edit = { value: unknown; original: unknown; revision?: number; typecast?: boolean };
+
+export default function RecordModal(props: RecordProps) {
+  return <RecordEditor key={`${props.view.tableId}:${props.rowId}`} {...props} />;
+}
+
+// Show newly created options by name until the server assigns their IDs.
+function draftField(field: Field, edit?: Edit): Field {
+  if (!edit?.typecast) return field;
+  const choices = field.options.choices ?? [];
+  const values = Array.isArray(edit.value) ? edit.value : [edit.value];
+  const added = values.filter(id => typeof id === "string" && !choices.some(c => c.id === id))
+    .map(name => ({ id: name, name, color: "" }));
+  return { ...field, options: { ...field.options, choices: [...choices, ...added] } };
+}
+
+function RecordEditor({ client, view, rowId, onClose, onNavigate, onOpenRecord }: RecordProps) {
   const tableId = view.tableId;
   useRecords(client, tableId, view.id);
   const cached = client.row(tableId, rowId);
@@ -23,6 +40,53 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
     if (cached) last.current = { tableId, row: cached };
   }, [cached, tableId]);
   const row = cached ?? (last.current?.tableId === tableId && last.current.row.id === rowId && client.writable ? last.current.row : undefined);
+  const [draft, setDraft] = useState<Record<string, Edit>>({});
+  const [saving, setSaving] = useState(false);
+  const [uploads, setUploads] = useState(0);
+  const [navigating, setNavigating] = useState(false);
+  const [generation, setGeneration] = useState(0);
+  const dirty = Object.keys(draft).length > 0;
+  const busy = saving || uploads > 0 || navigating;
+  const reset = () => {
+    setDraft({});
+    // Reset local input state, including uncontrolled dates.
+    setGeneration(n => n + 1);
+  };
+  const stage = (field: Field, source: Row, value: unknown, typecast?: boolean) => {
+    setDraft(current => {
+      const previous = current[field.id];
+      const original = previous ? previous.original : rawValue(field, source);
+      const next = { ...current };
+      const normalize = (v: unknown) => field.type === "checkbox" ? !!v : Array.isArray(v) && !v.length ? null : v ?? null;
+      if (JSON.stringify(normalize(original)) === JSON.stringify(normalize(value))) delete next[field.id];
+      else next[field.id] = { value, original, revision: previous?.revision ?? source.revision, typecast: typecast || previous?.typecast };
+      return next;
+    });
+  };
+  const save = async () => {
+    if (!row || !client.writable || busy || !dirty) return;
+    const edits = Object.values(draft);
+    // The server accepts one revision per row. Never advance past the oldest draft.
+    const revision = Math.min(...edits.map(edit => edit.revision ?? row.revision ?? 0));
+    const cells = Object.fromEntries(Object.entries(draft).map(([id, edit]) => [id, edit.value]));
+    setSaving(true);
+    try {
+      await client.updateCells(tableId, [{ id: rowId, revision, cells }], {
+        typecast: edits.some(edit => edit.typecast), label: "Edit record", onSaved: reset,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const close = () => {
+    if (!busy && (!dirty || window.confirm("Discard unsaved changes to this record?"))) onClose();
+  };
+  useEffect(() => {
+    if (!dirty && !uploads) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, uploads]);
   const state = client.viewState(view.id);
   const ids = state?.ids ?? [];
   const grid = state?.grid;
@@ -38,8 +102,11 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
     }
   }, [idx, grid, rowId, count]);
   const navigate = (index: number) => {
-    if (idx < 0 || index < 0 || index >= count) return;
-    if (grid) void grid.resolve([index]).then(([id]) => onNavigate(id), toastError);
+    if (busy || dirty || idx < 0 || index < 0 || index >= count) return;
+    if (grid) {
+      setNavigating(true);
+      void grid.resolve([index]).then(([id]) => onNavigate(id), toastError).finally(() => setNavigating(false));
+    }
     else onNavigate(ids[index]);
   };
   useEffect(() => {
@@ -63,18 +130,22 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
 
   const fields = client.orderedFields(view);
   const title = row ? primaryText(client, tableId, row) || "Unnamed record" : "Loading";
-  const ctx = { members: client.members, searchLinked: (t: string, q: string) => client.searchRecords(t, q), upload: (f: File) => client.uploadAttachment(f) };
+  const ctx = { members: client.members, searchLinked: (t: string, q: string) => client.searchRecords(t, q), upload: async (f: File) => {
+    setUploads(n => n + 1);
+    try { return await client.uploadAttachment(f); }
+    finally { setUploads(n => n - 1); }
+  }, liveDraft: true };
 
   return (
     <Modal
       animateEntrance
-      animateExit
+      animateExit={!dirty && !busy}
       width={1080}
-      onClose={onClose}
+      onClose={close}
       title={
         <div className="row record-head">
-          <button className="icon-btn" disabled={idx <= 0} onClick={() => navigate(idx - 1)} aria-label="Previous record"><Icon name="chevron" className="flip" /></button>
-          <button className="icon-btn" disabled={idx < 0 || idx >= count - 1} onClick={() => navigate(idx + 1)} aria-label="Next record"><Icon name="chevron" /></button>
+          <button className="icon-btn" disabled={busy || dirty || idx <= 0} onClick={() => navigate(idx - 1)} aria-label="Previous record"><Icon name="chevron" className="flip" /></button>
+          <button className="icon-btn" disabled={busy || dirty || idx < 0 || idx >= count - 1} onClick={() => navigate(idx + 1)} aria-label="Next record"><Icon name="chevron" /></button>
           <span className="record-context muted small">{client.table(tableId)?.name}{idx >= 0 && count > 0 ? ` · ${(idx + 1).toLocaleString()} of ${count.toLocaleString()}` : ""}</span>
           {/* The visible title is the heading below; this keeps the dialog's name and announces navigation. */}
           <span className="record-title visually-hidden" aria-live="polite">{title}</span>
@@ -87,7 +158,9 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
               Created {formatDate(row.createdAt, true)}{row.createdBy ? ` by ${client.memberName(row.createdBy)}` : ""} · Updated {formatDate(row.updatedAt, true)}
             </span>
             {client.writable && (
+              <>
               <button
+                disabled={busy || dirty}
                 className="btn btn-sm btn-danger"
                 onClick={() => {
                   const next = idx < 0 ? undefined : grid ? grid.peek(idx + 1) ?? grid.peek(idx - 1) : ids[idx + 1] ?? ids[idx - 1];
@@ -99,6 +172,11 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
               >
                 <Icon name="trash" size={14} /> Delete
               </button>
+              <button className="btn btn-sm" disabled={busy || !dirty} onClick={reset}>Cancel</button>
+              <button className="btn btn-sm btn-primary" disabled={busy || !dirty} onClick={save}>
+                {saving ? "Saving..." : "Save"}
+              </button>
+              </>
             )}
           </div>
         )
@@ -110,7 +188,7 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
       {!row ? (
         <div className="center-page"><Spinner /></div>
       ) : (
-        <div className="record-fields">
+        <div className="record-fields" key={generation} {...(saving || navigating ? { inert: "" } : {})}>
           {fields.map(f => (
             <div key={`${tableId}:${rowId}:${f.id}`} className="record-field" role="group" aria-label={f.name}>
               <div className="field-label row">
@@ -121,7 +199,7 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
               {f.description && <div className="muted small field-help">{f.description}</div>}
               {f.type === "button" ? (
                 <div>
-                  <button className="btn btn-sm" style={{ background: f.options.color ?? "var(--chip)", color: f.options.color ? "#1d2433" : "var(--ink)" }} disabled={client.buttonBusy.has(`${f.id}:${rowId}`)} onClick={() => runButtonField(client, f, rowId)}>
+                  <button className="btn btn-sm" style={{ background: f.options.color ?? "var(--chip)", color: f.options.color ? "#1d2433" : "var(--ink)" }} disabled={dirty || busy || client.buttonBusy.has(`${f.id}:${rowId}`)} onClick={() => runButtonField(client, f, rowId)}>
                     {client.buttonBusy.has(`${f.id}:${rowId}`) ? "Running..." : f.options.label || "Run"}
                   </button>
                 </div>
@@ -130,12 +208,12 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
               ) : (
                 <>
                   <FieldValueEditor
-                    field={f}
-                    value={rawValue(f, row)}
+                    field={draftField(f, draft[f.id])}
+                    value={draft[f.id] ? draft[f.id].value : rawValue(f, row)}
                     readOnly={!client.writable}
                     compact
                     ctx={ctx}
-                    onChange={(v, opts) => client.updateCells(tableId, [{ id: rowId, revision: row.revision, cells: { [f.id]: v } }], { typecast: opts?.typecast })}
+                    onChange={(v, opts) => stage(f, row, v, opts?.typecast)}
                   />
                   {f.options.match && <MatchValues client={client} field={f} row={row} onOpen={onOpenRecord} />}
                 </>
@@ -144,7 +222,7 @@ export default function RecordModal({ client, view, rowId, onClose, onNavigate, 
                 <div className="row small ai-record-state">
                   {row.ai?.[f.id] && <span className={row.ai[f.id].s === "error" ? "err" : "muted"}>{row.ai[f.id].s === "error" ? row.ai[f.id].e ?? AI_STATE_TEXT.error : AI_STATE_TEXT[row.ai[f.id].s]}</span>}
                   {client.writable && (
-                    <button className="link-btn" onClick={() => client.aiGenerate(tableId, f.id, { rowIds: [rowId] }).catch(e => toast(String(e.message ?? e), "error"))}>
+                    <button className="link-btn" disabled={dirty || busy} onClick={() => client.aiGenerate(tableId, f.id, { rowIds: [rowId] }).catch(e => toast(String(e.message ?? e), "error"))}>
                       Regenerate
                     </button>
                   )}

@@ -22,7 +22,7 @@ export function upgradeTarget(limit: LimitInfo): (() => void) | null {
   }
   if (current && billing) {
     const ws = current.workspaceId;
-    return () => router.navigate({ to: "/settings/$tab", params: { tab: "billing" }, search: { ws } });
+    return () => router.navigate({ to: "/workspace/$workspaceId/settings/$tab", params: { workspaceId: ws, tab: "billing" } });
   }
   return null;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useAppearance, usePreference } from "../preferences";
 import { Menu } from "@base-ui/react/menu";
 import { ApiError, del, get, getConfig, patch, post, type AppConfig, type Me, type WorkspaceInfo } from "../api";
@@ -15,6 +15,8 @@ import { fmtUsage, limitOf, setLimitContext, upgradeTarget } from "../limits";
 import "./pages.css";
 import styles from "./Home.module.css";
 import { NotificationBell } from "../NotificationBell";
+
+const WorkspaceSettings = lazy(() => import("./Settings").then(m => ({ default: m.WorkspaceSettings })));
 
 const WS_KEY = "rowflare:workspace";
 
@@ -42,7 +44,7 @@ const initials = (name: string) =>
     .map(s => s[0]!.toUpperCase())
     .join("") || "?";
 
-export default function Home({ workspaceId }: { workspaceId?: string }) {
+export default function Home({ workspaceId, settingsTab }: { workspaceId?: string; settingsTab?: string }) {
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   useAppearance(me?.user?.id);
@@ -62,7 +64,7 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
     setConfigFailed(false);
     get<Me>("/api/auth/me").then(account => {
       if (!live) return;
-      if (!account.user) void navigate({ to: "/login", replace: true });
+      if (!account.user) void navigate({ to: "/login", search: { next: location.pathname + location.search }, replace: true });
       else setMe(account);
     }).catch(error => { if (live) setFailure(error); });
     getConfig().then(value => { if (live) setConfig(value); }).catch(() => { if (live) setConfigFailed(true); });
@@ -137,7 +139,10 @@ export default function Home({ workspaceId }: { workspaceId?: string }) {
       <main className={styles.main}>
         {config?.accountMail && user.emailVerified === false && <VerifyBanner email={user.email} />}
         {configFailed && <div className="banner" role="alert">Could not load workspace options. <Button onClick={retry}>Retry</Button></div>}
-        {ws ? <Directory accountId={user.id} key={`${user.id}:${ws.id}:${ws.role}`} ws={ws} config={config} retry={retry} /> : (
+        {ws && settingsTab && <WorkspaceSettings key={ws.id} ws={ws} tab={settingsTab} meId={user.id}
+          billing={config?.billing} onChanged={async () => setMe(await get<Me>("/api/auth/me"))} />}
+        {ws && !settingsTab && <Directory accountId={user.id} key={`${user.id}:${ws.id}:${ws.role}`} ws={ws} config={config} retry={retry} />}
+        {!ws && (
           <section className={styles.empty}>
             <Icon name="table" size={32} />
             <h1>{workspaceId ? "Workspace unavailable" : "No workspace access"}</h1>
@@ -238,6 +243,9 @@ function Directory({ accountId, ws, config, retry }: { accountId: string; ws: Wo
       {bases && <UsageNotice key={bases.length} ws={ws} billing={!!config?.billing} />}
       <div className={styles.heading}>
         <h1>{ws.name}</h1><span className="role-chip">{ws.role}</span>
+        <Link to="/workspace/$workspaceId/settings/$tab" params={{ workspaceId: ws.id, tab: "members" }} className="btn btn-sm">
+          <Icon name="settings" size={15} />Workspace settings
+        </Link>
       </div>
       <div className={styles.toolbar}>
         <h2>Bases {bases && <span>{bases.length}</span>}</h2>
@@ -299,14 +307,15 @@ function BaseCard({ base, starred, onStar, canEdit, isOwner, onRead, onPolicy, o
         </span>
       </Link>}
       <button id={`star-base-${base.id}`} className={styles.options} aria-label={`Star ${base.name}`} aria-pressed={starred} title={starred ? "Remove from starred bases" : "Star base"} onClick={onStar}>
-        <span aria-hidden="true">{starred ? "★" : "☆"}</span>
+        <Icon name="star" size={18} />
       </button>
       {canEdit && !base.reader && <Menu.Root>
-        <Menu.Trigger className={styles.options} aria-label={`Options for ${base.name}`}><Icon name="dots" /></Menu.Trigger>
+        <Menu.Trigger className={styles.options} aria-label={`Options for ${base.name}`}><Icon name="dots" size={20} /></Menu.Trigger>
         <Popup>
           {isOwner && <Menu.Item onClick={onAccess}><Icon name="user2" />Base access</Menu.Item>}
-          {isOwner && <Menu.Item onClick={onPolicy}><Icon name="user2" />Data policy</Menu.Item>}
+          {isOwner && <Menu.Item onClick={onPolicy}><Icon name="shield" />Data policy</Menu.Item>}
           <Menu.Item onClick={onRename}><Icon name="edit" />Rename</Menu.Item>
+          {isOwner && <Menu.Separator />}
           {isOwner && <Menu.Item className={styles.danger} onClick={onDelete}><Icon name="trash" />Delete base</Menu.Item>}
         </Popup>
       </Menu.Root>}
@@ -486,7 +495,7 @@ function UsageNotice({ ws, billing }: { ws: WorkspaceInfo; billing: boolean }) {
         {near.map(u => `${u.label}: ${fmtUsage(u.key, u.used)} of ${fmtUsage(u.key, u.limit!)}`).join(" · ")}. {full ? "A plan limit is reached; adding more is blocked, existing data stays." : "This workspace is close to its plan's limits."}
         {ws.role !== "owner" && " Ask a workspace owner to upgrade."}
       </span>
-      {ws.role === "owner" && billing && <Link to="/settings/$tab" params={{ tab: "billing" }} search={{ ws: ws.id }} className="btn btn-sm btn-primary">See plans</Link>}
+      {ws.role === "owner" && billing && <Link to="/workspace/$workspaceId/settings/$tab" params={{ workspaceId: ws.id, tab: "billing" }} className="btn btn-sm btn-primary">See plans</Link>}
     </div>
   );
 }

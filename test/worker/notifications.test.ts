@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { afterEach, expect, it } from "vitest";
 import { HttpClient, ownerWithBase, signup, tokenFor } from "./helpers";
 import { setMailerForTests, type AccountMail } from "../../src/worker/account-mail";
-import { deliverMentions, excerptOf, expireNotifications, MENTION_EMAILS_PER_HOUR } from "../../src/worker/notifications";
+import { deliverAutomationNotification, deliverMentions, excerptOf, expireNotifications, MENTION_EMAILS_PER_HOUR } from "../../src/worker/notifications";
 import type { CommentChange } from "../../src/worker/base/comments";
 import type { Schema } from "../../src/shared/types";
 
@@ -30,6 +30,33 @@ async function setup(prefix: string) {
 }
 
 const inbox = async (c: HttpClient) => (await c.req("GET", "/api/notifications")).json;
+
+it("delivers once per selected member and resolves everyone at run time", async () => {
+  const t = await setup("notify-step");
+  const req = { deliveryId: "1:s1", automationId: "a", name: "Tasks", audience: "selected" as const,
+    userIds: [t.editor.id, t.editor.id, t.viewer.id, "unknown"], groupIds: [], subject: "New task", body: "Launch plan" };
+  for (let i = 0; i < 2; i++) expect(await deliverAutomationNotification(env, t.baseId, req)).toHaveLength(2);
+  expect((await inbox(t.c)).unread).toBe(0);
+  expect((await inbox(t.viewer.c)).notifications).toMatchObject([{ kind: "automation", recordTitle: req.subject, excerpt: req.body, rowId: null }]);
+  expect(await deliverAutomationNotification(env, t.baseId, { ...req, deliveryId: "2:s1", audience: "all" })).toHaveLength(3);
+  expect((await inbox(t.editor.c)).unread).toBe(2);
+});
+
+it("requires a policy grant and hides group deliveries after a policy change", async () => {
+  const t = await setup("notify-group");
+  const policy = JSON.stringify({ automations: [{ id: "a", version: 2 }] });
+  await env.DB.prepare("INSERT INTO enterprise_policies VALUES (?, 'v1', ?)").bind(t.baseId, policy).run();
+  for (const user of [t.viewer, t.editor]) {
+    await env.DB.prepare("INSERT INTO enterprise_members VALUES (?, ?, ?, 'Team')").bind(t.baseId, t.wsId, user.id).run();
+  }
+  const req = { deliveryId: "1:s1", automationId: "a", name: "Tasks", audience: "selected" as const,
+    userIds: [t.editor.id], groupIds: ["Team"], subject: "Task update", body: "Ready", tableId: t.tableId, rowId: t.row };
+  expect(await deliverAutomationNotification(env, t.baseId, req)).toEqual([]);
+  expect(await deliverAutomationNotification(env, t.baseId, { ...req, version: 2 })).toHaveLength(2);
+  expect((await inbox(t.viewer.c)).notifications).toMatchObject([{ limitedReader: true, rowId: null }]);
+  await env.DB.prepare("UPDATE enterprise_policies SET revision='v2' WHERE base_id=?").bind(t.baseId).run();
+  expect((await inbox(t.viewer.c)).unread).toBe(0);
+});
 
 it("notifies mentioned people, not the author or bystanders, with names in the excerpt", async () => {
   const t = await setup("notify-basic");

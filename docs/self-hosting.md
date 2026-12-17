@@ -56,7 +56,7 @@ Set these in the Cloudflare dashboard (your Worker, Settings, Variables and Secr
 | `MAIL_FROM` | `noreply@your-domain` | Sender address for account emails sent through `MAIL_PROVIDER`. |
 | `RESEND_API_KEY` | secret | Resend API key, with `MAIL_PROVIDER=resend`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD` | `SMTP_SECURITY`: `starttls` (default), `tls` or `none`; the port defaults to 587 (465 with `tls`) | SMTP server for account emails, with `MAIL_PROVIDER=smtp`. Store the password as a secret. |
-| `AUTOMATION_MONTHLY_RUNS` | `10000` (default) | Automation runs per base per month. `0` means no limit. Runs over the limit are recorded as skipped. |
+| `AUTOMATION_MONTHLY_RUNS` | `0` (default) | Automation runs per base per month. `0` (the default) means no limit. Runs over a limit you set are recorded as skipped. |
 | `AUTOMATION_ALLOW_PRIVATE` | `"false"` (default) or `"true"` | Let automation HTTP steps and AI services reach localhost and private network addresses (and accept `http://` AI service addresses), for example a local Ollama. Only for servers on a private network that call internal services. In Docker, the server otherwise resolves every outgoing request and refuses host names that point at private addresses. |
 | `AI_WORKERS_MONTHLY_CALLS` | unset (no limit) | Workers AI calls per workspace per month, when the `AI` binding below is set. Calls over the limit mark cells "This month's Workers AI quota is used up". Own-key services have no limit. |
 

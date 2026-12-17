@@ -71,10 +71,16 @@
 .mono { font-family: var(--mono); font-size: 12px; }
 .tpl-input { position: relative; }
 .tpl-input .input { padding-right: 32px; }
-.tpl-btn { position: absolute; right: 3px; top: 3px; }
-.tpl-area { height: auto; padding: 8px 32px 8px 10px; resize: vertical; font-family: var(--mono); font-size: 12.5px; }
+.tpl-input.two .input { padding-right: 60px; }
+.tpl-btns { position: absolute; right: 3px; top: 3px; display: flex; gap: 2px; }
+.tpl-area { height: auto; padding: 8px 32px 8px 10px; resize: vertical; font-family: var(--mono); font-size: 12.5px; tab-size: 2; }
+.tpl-input.two .tpl-area { padding-right: 60px; }
 .tpl-group { padding: 8px 10px 4px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; }
 .tpl-menu { max-height: 360px; overflow: auto; }
+.tpl-option { justify-content: space-between; }
+.tpl-option.tpl-active { background: var(--panel-2); }
+.tpl-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.tpl-problem { display: block; margin-top: 4px; color: var(--danger); }
 .icon.flip { transform: rotate(180deg); }
 .runs { flex: 1; overflow: auto; padding: 12px 16px 24px; }
 .runs-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }

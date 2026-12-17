@@ -43,9 +43,9 @@ describe("hosting extension", () => {
     expect((await (await call("/api/config")).json<{ signInOptions: unknown }>()).signInOptions).toEqual([]);
   });
 
-  it("the default is self-hosted with today's automation limit", async () => {
+  it("the default is self-hosted with no automation run limit", async () => {
     setHosting(DEFAULT_HOSTING);
-    expect(await planFor(env, "ws-none")).toEqual({ name: "Self-hosted", paid: true, limits: { automationRuns: { per: "base", n: 10000 } } });
+    expect(await planFor(env, "ws-none")).toEqual({ name: "Self-hosted", paid: true, limits: { automationRuns: { per: "base", n: 0 } } });
     expect((await (await call("/api/config")).json<any>()).billing).toBe(false);
   });
 

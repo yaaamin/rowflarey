@@ -11,6 +11,7 @@ const PATHS: Record<string, string> = {
   clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
   branch: "M6 3v18M18 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM15 9c0 6-9 3-9 9",
   braces: "M8 4c-2 0-2 2-2 4s-1 4-3 4c2 0 3 2 3 4s0 4 2 4M16 4c2 0 2 2 2 4s1 4 3 4c-2 0-3 2-3 4s0 4-2 4",
+  indent: "M3 5h18M9 10h12M9 14h12M3 19h18M3 9l3 3-3 3",
   play: "M7 4l13 8-13 8z",
   button: "M3 8h18v8H3zM8 12h8",
   plus: "M12 5v14M5 12h14",

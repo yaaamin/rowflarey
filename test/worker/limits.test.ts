@@ -397,7 +397,7 @@ describe("billing and usage routes", () => {
     await base(o);
     const r = await call(`/api/workspaces/${o.ws}/usage`, { cookie: o.cookie });
     expect(r.json.usage.find((u: any) => u.key === "bases")).toMatchObject({ used: 1, limit: null });
-    expect(r.json.usage.find((u: any) => u.key === "automationRuns")).toMatchObject({ used: 0, limit: 10_000, label: "Automation runs this month in the busiest base" });
+    expect(r.json.usage.find((u: any) => u.key === "automationRuns")).toMatchObject({ used: 0, limit: null, label: "Automation runs this month in the busiest base" });
   });
 });
 

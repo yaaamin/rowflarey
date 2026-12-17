@@ -12,6 +12,7 @@ import type { BaseClient } from "../base/client";
 import { Button, Checkbox, copyText, Icon } from "../ui";
 import { BRANCH_LABELS, defaultTrigger, localZone, offsetText, scheduleText, schemaLite, STEP_LABELS, TRIGGER_LABELS, variablesFor, WEEKDAYS, withTable } from "./flow";
 import { TemplateInput } from "./TemplateInput";
+import type { CodeFormat } from "./prettify";
 import { StepLogView } from "./RunsPanel";
 
 const EMPTY: FilterSpec = { conjunction: "and", conditions: [] };
@@ -147,7 +148,16 @@ export function TriggerPanel({ client, config, onChange, webhookUrl }: { client:
   );
 }
 
-type Tpl = (value: string, set: (v: string) => void, opts?: { multiline?: boolean; placeholder?: string; label?: string }) => ReactNode;
+/** How to format an HTTP body: from its Content-Type header, or from how it starts when there is none. */
+function bodyFormat(headers: [string, string][], body?: string): CodeFormat | undefined {
+  const type = headers.find(([k]) => k.trim().toLowerCase() === "content-type")?.[1].toLowerCase();
+  if (type) return type.includes("json") ? "json" : type.includes("html") ? "html" : undefined;
+  const start = body?.trimStart() ?? "";
+  if (!start || /^[[{]/.test(start)) return "json";
+  return start.startsWith("<") ? "html" : undefined;
+}
+
+type Tpl = (value: string, set: (v: string) => void, opts?: { multiline?: boolean; placeholder?: string; label?: string; format?: CodeFormat }) => ReactNode;
 
 function RecordStep({ client, config, step, onChange, tpl }: { client: BaseClient; config: AutomationConfig; step: Extract<Step, { type: "createRecord" | "updateRecords" }>; onChange: (s: Step) => void; tpl: Tpl }) {
   const fields = client.fields(step.tableId).filter(f => !COMPUTED_TYPES.has(f.type));
@@ -299,7 +309,7 @@ function NotificationRecipients({ client, step, onChange }: { client: BaseClient
 
 export function StepPanel({ client, config, step, log, onChange, onMove, onRemove }: { client: BaseClient; config: AutomationConfig; step: Step; log?: StepLog; onChange: (s: Step) => void; onMove: (dir: -1 | 1) => void; onRemove: () => void }) {
   const vars = variablesFor(config, step.id, schemaLite(client.schema));
-  const tpl: Tpl = (value, set, opts = {}) => <TemplateInput value={value} onChange={set} variables={vars} multiline={opts.multiline} placeholder={opts.placeholder} ariaLabel={opts.label} />;
+  const tpl: Tpl = (value, set, opts = {}) => <TemplateInput value={value} onChange={set} variables={vars} multiline={opts.multiline} placeholder={opts.placeholder} ariaLabel={opts.label} format={opts.format} />;
   let body: ReactNode = null;
   switch (step.type) {
     case "createRecord":
@@ -327,7 +337,7 @@ export function StepPanel({ client, config, step, log, onChange, onMove, onRemov
             ))}
             <Button small variant="ghost" icon="plus" onClick={() => onChange({ ...step, headers: [...step.headers, ["", ""]] })}>Add header</Button>
           </Row>
-          {step.method !== "GET" && <Row label="Body">{tpl(step.body ?? "", b => onChange({ ...step, body: b || undefined }), { multiline: true, placeholder: '{"name": "{{trigger.record.Name}}"}', label: "Body" })}</Row>}
+          {step.method !== "GET" && <Row label="Body">{tpl(step.body ?? "", b => onChange({ ...step, body: b || undefined }), { multiline: true, placeholder: '{"name": "{{trigger.record.Name}}"}', label: "Body", format: bodyFormat(step.headers, step.body) })}</Row>}
         </>
       );
       break;
@@ -351,7 +361,7 @@ export function StepPanel({ client, config, step, log, onChange, onMove, onRemov
           <Row label="Format">
             <Combobox className="input" value={step.format} onValueChange={value => onChange({ ...step, format: value as "text" | "html" })} options={[{ value: "text", label: "Plain text" }, { value: "html", label: "HTML" }]} />
           </Row>
-          <Row label="Message" hint={step.format === "html" ? "Values from records are escaped, so they show as text." : undefined}>{tpl(step.body, b => onChange({ ...step, body: b }), { multiline: true, label: "Message" })}</Row>
+          <Row label="Message" hint={step.format === "html" ? "Values from records are escaped, so they show as text." : undefined}>{tpl(step.body, b => onChange({ ...step, body: b }), { multiline: true, label: "Message", format: step.format === "html" ? "html" : undefined })}</Row>
         </>
       );
       break;

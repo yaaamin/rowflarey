@@ -26,7 +26,7 @@ describe("automation definitions", () => {
     expect((await x.c.req("POST", x.url, { op: "update", id, name: "Notify team" })).status).toBe(200);
     const list = await x.c.req("GET", x.url);
     expect(list.json.automations[0].name).toBe("Notify team");
-    expect(list.json.usage).toEqual({ used: 0, limit: 10000, per: "base" });
+    expect(list.json.usage).toEqual({ used: 0, limit: 0, per: "base" });
     expect((await x.c.req("POST", x.url, { op: "delete", id })).status).toBe(200);
     expect((await x.c.req("GET", x.url)).json.automations).toEqual([]);
   });

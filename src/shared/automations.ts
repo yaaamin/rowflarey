@@ -167,7 +167,8 @@ export const LIMITS = {
   stepTimeout: 10_000,
   runTimeout: 30_000,
   alarmBudget: 2000,
-  monthlyRuns: 10_000,
+  /** Default runs per base per month; 0 means no limit (AUTOMATION_MONTHLY_RUNS sets one). */
+  monthlyRuns: 0,
   webhookPerMinute: 60,
   webhookBytes: 256 * 1024,
   recipients: 50,

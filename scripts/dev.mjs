@@ -75,10 +75,26 @@ function run(name, entry, args = [], isVite = false) {
   });
 }
 
+/** `bun dev --port 5174` (or `--port=5174`) moves the Vite server; the Worker stays on 8787. */
+function webPort(args) {
+  for (const [i, arg] of args.entries()) {
+    const value = arg === "--port" ? args[i + 1] : arg.startsWith("--port=") ? arg.slice(7) : undefined;
+    if (value === undefined) continue;
+    const port = Number(value);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      console.error(`[dev] Invalid --port value: ${value}`);
+      process.exit(1);
+    }
+    return port;
+  }
+  return undefined;
+}
+
+const port = webPort(process.argv.slice(2));
 const buildCode = await run("build", vite, ["build"], true);
 if (!stopping && buildCode !== 0) stop(buildCode);
 if (!stopping) {
   // Stop the other server whenever either server exits.
   void run("worker", wrangler, ["dev"]).then(stop);
-  void run("web", vite, [], true).then(stop);
+  void run("web", vite, port ? ["--port", String(port)] : [], true).then(stop);
 }

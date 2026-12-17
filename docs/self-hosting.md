@@ -100,6 +100,20 @@ After claiming a fresh instance, you can set `AUTH_EMAIL=code` with one of the a
 
 These settings are only for account emails; automations' email steps use the mail settings each workspace owner saves under Settings, Email sending.
 
+### Passkeys
+
+Passkeys are on for every instance that does not enforce OpenID Connect through the deployment `OIDC_*` variables. There is nothing to configure. They are the recommended way to sign in:
+
+* The login, sign-up-by-code and invite pages show **Sign in with a passkey** first. The email field also offers saved passkeys in the browser's autofill list. Password and email code stay available below it.
+* After a password or email-code sign-in, people without a passkey are asked to create one. **Not now** hides the prompt for 14 days. **Settings > Account > Passkeys** always offers it and strongly recommends it while the account has none.
+* Adding a passkey needs the current password or a fresh email code, or confirmation with an existing passkey. Removing one does not. Rowflare emails the account owner when a passkey is added or removed, if account mail is set up.
+* Wherever Rowflare asks for the current password or code before a sensitive change (Instance settings, the Directory, connecting a provider), people with a passkey can choose **Confirm with a passkey instead**. The confirmation lasts five minutes for that browser session.
+* Passwords are not removed. They stay as a backup next to the passkey, and password reset still works as before.
+
+People who sign in only through a Google, Microsoft or custom OpenID Connect button are not asked to create a passkey. Their provider manages passkeys and MFA for them. Where the deployment enforces OpenID Connect, the passkey endpoints answer 404.
+
+Passkeys are tied to the domain. Rowflare uses the hostname of `APP_URL`, or of the request when `APP_URL` is not set. If you later move the instance to another domain, existing passkeys stop working, and people sign in with their password or email code and add a new passkey. Browsers allow passkeys only on HTTPS origins and on `localhost`, so for local development open `http://localhost:5173`, not `http://127.0.0.1:5173`.
+
 ### AI services (optional)
 
 Workspace owners add AI services under Settings, AI services: Anthropic, or any OpenAI-compatible service with its address and model (OpenAI, DeepSeek, Qwen, Kimi, Zhipu, OpenRouter, Gemini, Ollama). This needs `SECRET_KEY`. Calls are billed to the owner's own key.

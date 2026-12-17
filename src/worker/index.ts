@@ -11,6 +11,7 @@ import { privacy } from "./modules/workspaces/privacy";
 import type { Env } from "./env";
 import { attachments, deleteBaseFiles, fileName, readAttachment } from "./attachments";
 import { oidc } from "./oidc";
+import { passkeyPrompt, passkeys } from "./passkeys";
 import { authSettings, resolveAuth } from "./instance-auth";
 import { storageSettings } from "./instance-storage";
 import { enterprise } from "./modules/workspaces/enterprise";
@@ -67,7 +68,7 @@ app.onError((err, c) => {
   return c.json({ error: "Internal error" }, 500);
 });
 
-const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/signup", "/api/auth/code", "/api/auth/code/verify", "/api/setup", "/api/setup/adopt"]);
+const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/signup", "/api/auth/code", "/api/auth/code/verify", "/api/auth/passkeys/login/options", "/api/auth/passkeys/login/verify", "/api/setup", "/api/setup/adopt"]);
 
 // Auth for every API call; cookie-authenticated writes must carry a custom header (CSRF guard).
 app.use("/api/*", async (c, next) => {
@@ -138,7 +139,7 @@ app.get("/api/config", async c => {
     accountMail: !!instanceMailer(c.env),
     emailAuth: emailAuthMode(c.env),
     ...(c.env.instanceAuth?.code && c.env.instanceAuth.password ? { allowCode: true } : {}),
-    ...(strongProvider(c.env) ? { oidc: true } : {}),
+    ...(strongProvider(c.env) ? { oidc: true } : { passkeys: true }),
     signInOptions: [
       ...(strongProvider(c.env) ? [{ id: "oidc", label: "Sign in with OpenID Connect", url: "/api/auth/oidc/start" }] : []),
       ...(c.env.instanceAuth?.connectors ?? []).map(item => ({ id: `oidc-${item.id}`, label: `Sign in with ${item.label}`, url: `/api/auth/oidc/start?connector=${item.id}` })),
@@ -166,7 +167,7 @@ app.post("/api/setup", async c => {
   const { userId, workspaceId } = await claimInstance(c.env, { name, email, workspaceName, password, code });
   c.executionCtx.waitUntil(Promise.resolve().then(() => hosting().onWorkspaceCreated?.(c.env, workspaceId, userId))
     .catch(() => console.error("setup workspace notification failed")));
-  if (!strongProvider(c.env)) c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
+  if (!strongProvider(c.env)) c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c), "password"));
   return c.json({ workspaceId }, 201);
 });
 
@@ -224,7 +225,7 @@ app.post("/api/auth/code/verify", async c => {
   if (b.invite) await checkInvite(c.env, String(b.invite));
   if (!(await checkCode(c.env, email, String(b.code ?? "")))) throw new HttpError(400, "This code is wrong or has expired");
   const { userId } = await signInProvenEmail(c.env, { email, invite: b.invite ? String(b.invite) : undefined });
-  c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
+  c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c), "code"));
   return c.json({ ok: true });
 });
 
@@ -236,7 +237,7 @@ app.post("/api/auth/signup", async c => {
   const password = String(b.password ?? "");
   if (password.length < 8 || password.length > 1024) throw new HttpError(400, "Password must be 8 to 1024 characters");
   const userId = await createAccount(c.env, { email, name: String(b.name ?? ""), password, verified: false, invite: b.invite ? String(b.invite) : undefined });
-  c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
+  c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c), "password"));
   c.executionCtx.waitUntil(sendVerify(c, userId, email).catch(() => console.error("verification email failed")));
   return c.json({ ok: true });
 });
@@ -286,7 +287,7 @@ app.post("/api/auth/reset", async c => {
   const keep = auth?.via === "session" && auth.user.id === userId ? auth.sessionId! : "";
   await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?").bind(userId, keep).run();
   if (!keep) {
-    c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c)));
+    c.header("Set-Cookie", await sessionHeader(c.env, userId, isSecure(c), "password"));
   }
   return c.json({ ok: true });
 });
@@ -319,7 +320,7 @@ app.post("/api/auth/login", async c => {
   if (!row || !(await verifyPassword(String(b.password ?? ""), row.password_hash))) throw new HttpError(401, "Wrong email or password");
   if (await c.env.DB.prepare("SELECT 1 FROM suspended_accounts WHERE user_id = ?").bind(row.id).first()) throw new HttpError(403, "Account suspended");
   if (b.invite) await acceptInvite(c.env, b.invite, row.id);
-  c.header("Set-Cookie", await sessionHeader(c.env, row.id, isSecure(c)));
+  c.header("Set-Cookie", await sessionHeader(c.env, row.id, isSecure(c), "password"));
   return c.json({ ok: true });
 });
 
@@ -334,7 +335,8 @@ app.get("/api/auth/me", async c => {
   const u = c.get("user");
   if (!u) return c.json({ user: null, workspaces: [] });
   return c.json({
-    user: { ...u, emailVerified: await emailVerified(c.env, u.id), instanceAdmin: c.get("via") === "session" && await isInstanceAdmin(c.env, u.id) },
+    user: { ...u, emailVerified: await emailVerified(c.env, u.id), instanceAdmin: c.get("via") === "session" && await isInstanceAdmin(c.env, u.id),
+      passkeyPrompt: c.get("via") === "session" && await passkeyPrompt(c.env, c.get("sessionId")) },
     workspaces: await listWorkspaces(c.env, u.id, c.get("sessionId"), c.get("policy")),
   });
 });
@@ -815,6 +817,7 @@ app.get("/api/shared/:share/files/:row/*", async c => {
 });
 
 app.route("/api/auth/oidc", oidc);
+app.route("/api/auth/passkeys", passkeys);
 app.route("/api", enterprise);
 app.route("/api", credentials);
 app.route("/api", serviceAccounts);

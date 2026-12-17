@@ -178,7 +178,7 @@ async function finish(c: AppContext, connector: string) {
     const [, session] = await db.batch([
       db.prepare(`INSERT OR IGNORE INTO oidc_links(issuer,subject,user_id) SELECT ?,?,? WHERE ? IS NULL OR EXISTS (SELECT 1 FROM instance_auth WHERE revision=?)`)
         .bind(p.issuer, sub, user, revision, revision),
-      db.prepare(`INSERT INTO sessions(id,user_id,expires_at) SELECT ?, user_id, ? FROM oidc_links
+      db.prepare(`INSERT INTO sessions(id,user_id,expires_at,method) SELECT ?, user_id, ?, 'oidc' FROM oidc_links
         WHERE issuer=? AND subject=? AND user_id=? AND NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id=?)
         AND (? IS NULL OR EXISTS (SELECT 1 FROM instance_auth WHERE revision=?))`)
         .bind(sid, expires, p.issuer, sub, user, user, revision, revision),

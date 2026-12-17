@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { get, post } from "../api";
 import { Button } from "../ui";
 import { ErrorLine, Submit, useAction } from "./formParts";
+import { PasskeyProof } from "./Passkeys";
 
 type Connections = {
   providers: { id: string; label: string; linked: boolean }[];
@@ -13,6 +14,7 @@ export function ConnectedAccounts({ email }: { email: string }) {
   const [selected, setSelected] = useState("");
   const [credential, setCredential] = useState("");
   const [sent, setSent] = useState(false);
+  const [viaPasskey, setViaPasskey] = useState(false);
   const action = useAction();
   useEffect(() => {
     let live = true;
@@ -37,10 +39,12 @@ export function ConnectedAccounts({ email }: { email: string }) {
     {provider && <form className="stack narrow" onSubmit={e => {
       e.preventDefault();
       void action.run(async () => {
-        const { url } = await post<{ url: string }>("/api/auth/oidc/connect", { id: provider.id, credential });
+        const { url } = await post<{ url: string }>("/api/auth/oidc/connect", { id: provider.id, credential: viaPasskey ? "passkey" : credential });
         window.location.assign(url);
       });
     }}>
+      {viaPasskey ? <p className="small muted">Confirmed with your passkey.</p> : <>
+      <PasskeyProof disabled={action.busy} onConfirmed={() => setViaPasskey(true)} />
       {data?.method === "code" && <div><Button disabled={action.busy} onClick={() => void action.run(async () => {
         await post("/api/auth/code", { email });
         setSent(true);
@@ -49,7 +53,7 @@ export function ConnectedAccounts({ email }: { email: string }) {
         <label className="field-label" htmlFor="connect-proof">{password ? "Current password" : "Sign-in code"}</label>
         <input id="connect-proof" className="input" required type={password ? "password" : "text"} autoComplete={password ? "current-password" : "one-time-code"}
           value={credential} onChange={e => setCredential(e.target.value)} />
-      </div>}
+      </div>}</>}
       <div><Submit busy={action.busy}>Continue with {provider.label}</Submit></div>
     </form>}
     <ErrorLine error={action.error} />

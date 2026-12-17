@@ -104,6 +104,14 @@ export function resetMail(to: string, link: string): AccountMail {
   };
 }
 
+export function passkeyMail(to: string, change: "added" | "removed", name: string): AccountMail {
+  return {
+    to,
+    subject: change === "added" ? `A passkey was added to your ${productName} account` : `A passkey was removed from your ${productName} account`,
+    body: `The passkey "${name}" was ${change} ${change === "added" ? "to" : "from"} your ${productName} account.\n\nIf this was not you, sign in, remove any passkeys you do not recognize under Settings > Account, and end your other sessions.\n`,
+  };
+}
+
 export function codeMail(to: string, code: string): AccountMail {
   return {
     to,

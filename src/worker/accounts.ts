@@ -1,7 +1,7 @@
 // Accounts and their first workspace, shared by every way of signing in (password, email code, a hosting's own sign-in).
 import type { Env } from "./env";
 import { HttpError, workspaceMembers } from "./access";
-import { createSession, hashPassword, randomToken, sessionCookie } from "./auth";
+import { createSession, hashPassword, randomToken, sessionCookie, type SessionMethod } from "./auth";
 import { hosting } from "./hosting";
 
 export const newId = (prefix: string) => prefix + randomToken(12).replace(/[-_]/g, "x");
@@ -119,7 +119,7 @@ export async function signInProvenEmail(env: Env, a: { email: string; name?: str
 }
 
 /** A new session for the user, as the Set-Cookie value. */
-export async function sessionHeader(env: Env, userId: string, secure: boolean): Promise<string> {
-  const s = await createSession(env, userId);
+export async function sessionHeader(env: Env, userId: string, secure: boolean, method?: SessionMethod): Promise<string> {
+  const s = await createSession(env, userId, method);
   return sessionCookie(s.token, s.expires, secure);
 }

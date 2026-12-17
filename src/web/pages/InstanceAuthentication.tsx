@@ -4,6 +4,7 @@ import { get, post } from "../api";
 import { Combobox } from "../Combobox";
 import { Button, Checkbox, copyText, DialogPresence, Modal, Spinner } from "../ui";
 import { ErrorLine, Submit, useAction } from "./formParts";
+import { PasskeyProof } from "./Passkeys";
 
 const endpoint = "/api/admin/instance/authentication";
 const names = { google: "Google", microsoft: "Microsoft", custom: "OpenID Connect" };
@@ -90,6 +91,7 @@ function Editor({ editor, email }: { editor: AuthEditor; email: string }) {
   const [credential, setCredential] = useState("");
   const [mailSecret, setMailSecret] = useState("");
   const [sent, setSent] = useState(false);
+  const [viaPasskey, setViaPasskey] = useState(false);
   const action = useAction();
   const update = (patch: Partial<AuthForm>) => setForm(old => ({ ...old, ...patch }));
   const add = (kind: Connector["kind"]) => {
@@ -103,8 +105,9 @@ function Editor({ editor, email }: { editor: AuthEditor; email: string }) {
       else window.location.reload();
       return;
     }
-    setDraft(await post<AuthDraft>(`${endpoint}/draft`, { ...form, connectors: items, credential, mailSecret }));
+    setDraft(await post<AuthDraft>(`${endpoint}/draft`, { ...form, connectors: items, credential: viaPasskey ? "passkey" : credential, mailSecret }));
     setCredential("");
+    setViaPasskey(false);
     setToken("");
   };
   const invalid = !form.password && !form.code;
@@ -194,7 +197,8 @@ function Editor({ editor, email }: { editor: AuthEditor; email: string }) {
         <p className="muted small">Activation invalidates outstanding sign-in codes and email links.{draft.revoke && " It also ends all browser sessions and revokes all personal API tokens."}</p>
       </> : <>
         <p className="section-desc">Confirm your identity to test the new settings before they take effect.</p>
-        {editor.credential === "oidc" ? <p className="small muted">Sign in again using your current OpenID Connect provider before testing.</p> : <>
+        {viaPasskey ? <p className="small muted">Confirmed with your passkey.</p> : !editor.locked && <PasskeyProof disabled={action.busy} onConfirmed={() => setViaPasskey(true)} />}
+        {viaPasskey ? null : editor.credential === "oidc" ? <p className="small muted">Sign in again using your current OpenID Connect provider before testing.</p> : <>
           {editor.credential === "code" && <div><Button type="button" disabled={action.busy} onClick={() => void action.run(async () => { await post("/api/auth/code", { email }); setSent(true); })}>{sent ? "Resend sign-in code" : "Send current sign-in code"}</Button></div>}
           <Field label={editor.credential === "password" ? "Current password" : "Current sign-in code"}>
             <input required className="input" type={editor.credential === "password" ? "password" : "text"} autoComplete={editor.credential === "password" ? "current-password" : "one-time-code"} value={credential} onChange={e => setCredential(e.target.value)} />

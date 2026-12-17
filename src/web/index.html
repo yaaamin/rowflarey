@@ -6,6 +6,17 @@
     <meta name="description" content="Rowflarey is an open-source database for collaborative work on Cloudflare or your own server." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Rowflarey</title>
+    <script>
+      // Paint in the theme the last signed-in person chose on this device (see preferences.ts).
+      (function () {
+        var root = document.documentElement;
+        root.dataset.system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        try {
+          var choice = localStorage.getItem("rf:display:device-theme");
+          if (choice === "light" || choice === "dark") root.dataset.theme = choice;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

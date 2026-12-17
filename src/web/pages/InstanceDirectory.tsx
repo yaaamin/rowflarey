@@ -6,6 +6,7 @@ import { Button, DialogPresence, Modal, Spinner } from "../ui";
 import { Combobox } from "../Combobox";
 import { toast, toastError } from "../toast";
 import { ErrorLine, Submit, useAction } from "./formParts";
+import { PasskeyProof } from "./Passkeys";
 import styles from "./InstanceDirectory.module.css";
 
 const root = "/api/admin/instance";
@@ -120,6 +121,7 @@ function ChangeDialog({ change, email, passwords, oidc, close, saved }: {
 }) {
   const action = useAction();
   const [sent, setSent] = useState(false);
+  const [viaPasskey, setViaPasskey] = useState(false);
   const ws = "workspace" in change ? change.workspace : null;
   const account = "account" in change ? change.account : null;
   const title = ws ? ws.temporary_role ? "End temporary access" : "Assign workspace access"
@@ -155,7 +157,9 @@ function ChangeDialog({ change, email, passwords, oidc, close, saved }: {
       </>}
       {account?.suspended_at === null && <p>Suspension ends all sessions and deletes API tokens. Transfer sole ownership before suspending an account.</p>}
       <label>Reason for the audit log<input className="input" name="reason" required maxLength={500} autoFocus /></label>
-      {oidc ? <><input type="hidden" name="credential" value="oidc" /><p>This action requires a sign-in within the last five minutes. <a className="text-link" href={`/api/auth/oidc/start?next=${encodeURIComponent(location.pathname + location.search)}`}>Sign in again</a></p></> : <>
+      {!oidc && (viaPasskey ? <><input type="hidden" name="credential" value="passkey" /><p className="small muted">Confirmed with your passkey.</p></>
+        : <PasskeyProof disabled={action.busy} onConfirmed={() => setViaPasskey(true)} />)}
+      {viaPasskey ? null : oidc ? <><input type="hidden" name="credential" value="oidc" /><p>This action requires a sign-in within the last five minutes. <a className="text-link" href={`/api/auth/oidc/start?next=${encodeURIComponent(location.pathname + location.search)}`}>Sign in again</a></p></> : <>
       {!passwords && <Button disabled={action.busy} onClick={() => void action.run(async () => {
         await post("/api/auth/code", { email }); setSent(true);
       })}>{sent ? "Send another code" : "Send a code to my email"}</Button>}

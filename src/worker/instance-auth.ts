@@ -3,7 +3,7 @@ import { z } from "zod";
 import { googleIssuer, type AuthDraft, type AuthEditor, type AuthForm } from "../shared/instance-auth";
 import { HttpError, type AppContext, type Vars } from "./access";
 import { instanceMailer } from "./account-mail";
-import { randomToken, sha256, strongProvider, verifyPassword } from "./auth";
+import { freshPasskeyProof, randomToken, sha256, strongProvider, verifyPassword } from "./auth";
 import { isPrivateHost } from "./auto/http";
 import { checkCode, emailAuthMode } from "./email-code";
 import type { Env } from "./env";
@@ -140,6 +140,11 @@ export async function confirmIdentity(c: AppContext, credential: string) {
   const actor = c.get("user")!;
   const session = c.get("sessionId")!;
   const db = c.env.DB;
+  // A passkey confirmed through /api/auth/passkeys/confirm stands in for the password or code.
+  if (credential === "passkey") {
+    if (!(await freshPasskeyProof(c.env, session))) throw new HttpError(403, "Confirm with your passkey again.");
+    return { method: "passkey" as const, hash: null };
+  }
   const proof = await proofMethod(c.env, actor.id);
   const valid = proof.method === "password" ? await verifyPassword(credential, proof.hash)
     : proof.method === "code" ? await checkCode(c.env, actor.email, credential)

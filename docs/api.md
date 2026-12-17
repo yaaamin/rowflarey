@@ -31,6 +31,8 @@ curl -H "Authorization: Bearer $ROWFLARE_TOKEN" https://rowflare.example.com/api
 
 Choose a workspace, optionally one base, an access level and a lifetime of 1 to 365 days. `read` allows reads. `write` adds record changes. `schema` adds schema changes, sharing and automation management. The owner's current permanent role and private base access still apply. Temporary session grants do not apply. Tokens are stored hashed. You see the value once. Delete a token to revoke it.
 
+Personal access tokens cannot sign in, manage passkeys or change account settings. Passkey endpoints under `/api/auth/passkeys` are for the browser app only. See the [security model](security-model.md#passkeys).
+
 Existing tokens expire 90 days after migration `0009`. Rotate them before that deadline. See the [security model](security-model.md) for migration and role details.
 
 ## Bases and schema

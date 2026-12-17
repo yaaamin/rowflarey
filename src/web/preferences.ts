@@ -33,15 +33,32 @@ export function useMedia(query: string) {
   }, [media]), () => media.matches);
 }
 
+// The last signed-in person's theme choice on this device, for pages without an account:
+// sign-in, sign-up, invites, password reset. Without one, the system setting applies.
+const DEVICE_THEME = "rf:display:device-theme";
+
+/** Applies the device's remembered theme, or leaves the system setting in charge. */
+export function applyDeviceTheme() {
+  let choice: string | null = null;
+  try { choice = localStorage.getItem(DEVICE_THEME); } catch { /* storage unavailable */ }
+  if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
+  else delete document.documentElement.dataset.theme;
+  window.dispatchEvent(new Event(event));
+}
+
 export function useAppearance(userId?: string) {
   const [choice, setChoice] = usePreference(`${userId}:theme`, "system");
   const systemDark = useMedia("(prefers-color-scheme: dark)");
   const theme = choice === "light" || choice === "dark" ? choice : systemDark ? "dark" : "light";
   useLayoutEffect(() => {
     if (!userId) return;
+    try { localStorage.setItem(DEVICE_THEME, choice); } catch { /* storage unavailable */ }
+  }, [choice, userId]);
+  useLayoutEffect(() => {
+    if (!userId) return;
     document.documentElement.dataset.theme = theme;
     window.dispatchEvent(new Event(event));
-    return () => { delete document.documentElement.dataset.theme; };
+    return applyDeviceTheme;
   }, [theme, userId]);
   return { choice, setChoice };
 }

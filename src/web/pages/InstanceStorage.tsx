@@ -3,6 +3,7 @@ import type { StorageEditor } from "../../shared/instance-storage";
 import { get, post } from "../api";
 import { Button, Spinner } from "../ui";
 import { ErrorLine, Submit, useAction } from "./formParts";
+import { PasskeyProof } from "./Passkeys";
 
 const path = "/api/admin/instance/storage";
 
@@ -38,6 +39,7 @@ function StorageForm({ editor, email, cancel, save }: {
 }) {
   const [s3, setS3] = useState(true);
   const [sent, setSent] = useState(false);
+  const [viaPasskey, setViaPasskey] = useState(false);
   const action = useAction();
   const submit = async (data: FormData) => {
     const value = (key: string) => String(data.get(key) ?? "").trim();
@@ -68,7 +70,9 @@ function StorageForm({ editor, email, cancel, save }: {
         <label className="field-label narrow">Secret access key<input className="input" type="password" name="secret" autoComplete="new-password" required /></label>
       </>}
       <p className="section-desc">This change affects all workspaces. Rowflare does not move files. Copy existing attachments before switching or they will be unavailable.</p>
-      {editor.credential === "oidc" ? <p className="muted small">Sign in with OpenID Connect within five minutes before saving.</p> : <>
+      {viaPasskey ? <><input type="hidden" name="credential" value="passkey" /><p className="muted small">Confirmed with your passkey.</p></>
+        : <PasskeyProof disabled={action.busy} onConfirmed={() => setViaPasskey(true)} />}
+      {viaPasskey ? null : editor.credential === "oidc" ? <p className="muted small">Sign in with OpenID Connect within five minutes before saving.</p> : <>
         {editor.credential === "code" && <div><Button type="button" onClick={() => void action.run(async () => {
           await post("/api/auth/code", { email }); setSent(true);
         })}>{sent ? "Resend sign-in code" : "Send sign-in code"}</Button></div>}

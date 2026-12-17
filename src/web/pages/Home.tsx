@@ -15,6 +15,7 @@ import { fmtUsage, limitOf, setLimitContext, upgradeTarget } from "../limits";
 import "./pages.css";
 import styles from "./Home.module.css";
 import { NotificationBell } from "../NotificationBell";
+import { PasskeyPrompt } from "./Passkeys";
 
 const WorkspaceSettings = lazy(() => import("./Settings").then(m => ({ default: m.WorkspaceSettings })));
 
@@ -45,6 +46,7 @@ export default function Home({ workspaceId, settingsTab }: { workspaceId?: strin
   const [configFailed, setConfigFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [passkeyPromptDone, setPasskeyPromptDone] = useState(false);
   const retry = () => {
     setMe(null);
     setAttempt(n => n + 1);
@@ -129,6 +131,7 @@ export default function Home({ workspaceId, settingsTab }: { workspaceId?: strin
         </div>
       </nav>}
       <main className={styles.main}>
+        <DialogPresence>{user.passkeyPrompt && !passkeyPromptDone && <PasskeyPrompt email={user.email} onClose={() => setPasskeyPromptDone(true)} />}</DialogPresence>
         {config?.accountMail && user.emailVerified === false && <VerifyBanner email={user.email} />}
         {configFailed && <div className="banner" role="alert">Could not load workspace options. <Button onClick={retry}>Retry</Button></div>}
         {ws && settingsTab && <WorkspaceSettings key={ws.id} ws={ws} tab={settingsTab} meId={user.id}

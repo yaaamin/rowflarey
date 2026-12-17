@@ -38,9 +38,11 @@ export const columns = {
 };
 export const tables = Object.keys(columns) as (keyof typeof columns)[];
 // Migration 15 is deployment-specific. Never point a restored instance at the source bucket.
-export const installedSchema = 15;
+// Migration 16 adds passkeys. Like sessions and tokens they are credentials and stay out of archives:
+// after a restore, people sign in with their password or email code and add a new passkey.
+export const installedSchema = 16;
 export const excluded = ["instance_storage", "instance_auth_drafts", "sessions", "strong_sessions", "workspace_grants", "api_tokens", "strong_tokens", "token_policies",
-  "email_tokens", "email_codes", "invites", "shares", "notifications"];
+  "email_tokens", "email_codes", "invites", "shares", "notifications", "passkeys", "webauthn_challenges", "passkey_confirmations"];
 const limit = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
 const format = "rowflare:d1:1";

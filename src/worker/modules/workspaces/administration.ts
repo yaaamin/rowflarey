@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { HttpError, workspaceMembers, type AppContext, type Vars } from "../../access";
 import { newId, syncMembers } from "../../accounts";
-import { strongProvider, verifyPassword } from "../../auth";
+import { freshPasskeyProof, strongProvider, verifyPassword } from "../../auth";
 import { checkCode, emailAuthMode } from "../../email-code";
 import type { Env } from "../../env";
 import { requireInstanceAdmin } from "../../instance";
@@ -30,10 +30,11 @@ async function verified<T extends { reason: string; credential: string }>(c: App
     if (!recent) throw new HttpError(403, "Sign in again with OpenID Connect before this action");
     return { actor: actor.id, session, data: parsed.data };
   }
-  const valid = emailAuthMode(c.env) === "code"
+  const valid = credential === "passkey" ? await freshPasskeyProof(c.env, c.get("sessionId"))
+    : emailAuthMode(c.env) === "code"
     ? await checkCode(c.env, actor.email, credential)
     : await verifyPassword(credential, await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(actor.id).first<string>("password_hash"));
-  if (!valid) throw new HttpError(403, "Authentication failed. Check your password or request a fresh code.");
+  if (!valid) throw new HttpError(403, "Authentication failed. Check your password, request a fresh code or confirm your passkey again.");
   return { actor: actor.id, session: c.get("sessionId")!, data: parsed.data };
 }
 

@@ -59,15 +59,26 @@ export async function verifyPassword(password: string, stored: string | null): P
   return diff === 0;
 }
 
-export async function createSession(env: Env, userId: string): Promise<{ token: string; expires: number }> {
+/** How a session was created. Only password and code sessions are asked to add a passkey. */
+export type SessionMethod = "password" | "code" | "passkey" | "oidc";
+
+export async function createSession(env: Env, userId: string, method?: SessionMethod): Promise<{ token: string; expires: number }> {
   const token = randomToken();
   const expires = Date.now() + SESSION_DAYS * 86400000;
-  const result = await env.DB.prepare(`INSERT INTO sessions (id, user_id, expires_at)
-    SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = ?)
+  const result = await env.DB.prepare(`INSERT INTO sessions (id, user_id, expires_at, method)
+    SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM suspended_accounts WHERE user_id = ?)
     AND coalesce((SELECT revision FROM instance_auth WHERE id=1), '')=?`)
-    .bind(await sha256(token), userId, expires, userId, env.instanceAuth?.revision ?? "").run();
+    .bind(await sha256(token), userId, expires, method ?? null, userId, env.instanceAuth?.revision ?? "").run();
   if (!result.meta.changes) throw new HttpError(403, "Account suspended or sign-in settings changed");
   return { token, expires };
+}
+
+/** Whether this session confirmed a passkey in the last five minutes. Never true where the identity provider controls sign-in. */
+export async function freshPasskeyProof(env: Env, sessionId: string | undefined): Promise<boolean> {
+  if (!sessionId || strongProvider(env)) return false;
+  return !!(await env.DB.prepare(`SELECT 1 FROM passkey_confirmations c JOIN sessions s ON s.id = c.session_id
+    WHERE c.session_id = ? AND c.verified_at > ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = s.user_id)`)
+    .bind(sessionId, Date.now() - 300_000).first());
 }
 
 export function sessionCookie(token: string, expires: number, secure: boolean): string {

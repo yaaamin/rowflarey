@@ -47,7 +47,7 @@ export const patch = <T = any>(path: string, body?: unknown) => api<T>("PATCH", 
 export const del = <T = any>(path: string) => api<T>("DELETE", path);
 
 export interface Me {
-  user: { id: string; email: string; name: string; emailVerified?: boolean; instanceAdmin?: boolean } | null;
+  user: { id: string; email: string; name: string; emailVerified?: boolean; instanceAdmin?: boolean; passkeyPrompt?: boolean } | null;
   workspaces: WorkspaceInfo[];
 }
 
@@ -66,6 +66,8 @@ export interface AppConfig {
   allowCode?: boolean;
   /** Ways to sign in from the hosting, shown as buttons above the email form. */
   oidc?: boolean;
+  /** Passkey sign-in is available; absent where the deployment enforces OpenID Connect. */
+  passkeys?: boolean;
   signInOptions: { id: string; label: string; url: string }[];
   templates: { slug: string; name: string; description: string }[];
 }

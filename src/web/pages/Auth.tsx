@@ -8,9 +8,48 @@ import { Button, Icon, Logo, Spinner } from "../ui";
 import { toastError } from "../toast";
 import type { Role } from "../../shared/types";
 import { signInErrorText } from "../../shared/sign-in";
+import { cancelled, cancelPasskeyRequest, passkeyError, passkeysSupported, signInWithPasskey } from "../passkeys";
 import "./pages.css";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const showPasskeys = (config: AppConfig) => !!config.passkeys && passkeysSupported();
+/** Email fields also offer saved passkeys in the browser's autofill list. */
+const emailAutocomplete = (passkeys?: boolean) => (passkeys ? "email webauthn" : "email");
+
+/** The preferred way in: one button, plus passkey suggestions in the email field's autofill. */
+function PasskeySignIn({ invite, onDone }: { invite?: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    signInWithPasskey({ invite, autofill: true }).then(() => { if (live) onDone(); }).catch(err => {
+      if (live && !cancelled(err)) setError(passkeyError(err));
+    });
+    return () => {
+      live = false;
+      cancelPasskeyRequest();
+    };
+  }, [invite]);
+  const start = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await signInWithPasskey({ invite });
+      onDone();
+    } catch (err) {
+      if (!cancelled(err)) setError(passkeyError(err));
+      setBusy(false);
+    }
+  };
+  return <>
+    <button type="button" className="btn btn-primary btn-block" onClick={start} disabled={busy}>
+      {busy ? <Spinner size={14} /> : <Icon name="shield" />} Sign in with a passkey
+    </button>
+    {error && <div className="page-err" role="alert">{error}</div>}
+    <div className="auth-or">or use your email</div>
+  </>;
+}
 
 function useConfig(): AppConfig | null {
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -48,7 +87,7 @@ function SignInOptions({ config, invite, next }: { config: AppConfig; invite?: s
 }
 
 /** Email, then the 6-digit code mailed to it; the account is created on the first correct code. */
-function CodeForm({ invite, onDone }: { invite?: string; onDone: () => void }) {
+function CodeForm({ invite, onDone, passkeys }: { invite?: string; onDone: () => void; passkeys?: boolean }) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"email" | "code">("email");
@@ -84,9 +123,9 @@ function CodeForm({ invite, onDone }: { invite?: string; onDone: () => void }) {
   if (step === "email") {
     return (
       <form className="auth-form" onSubmit={submitEmail}>
-        <Field label="Email" name="email" type="email" autoComplete="email" required autoFocus value={email} onChange={e => setEmail(e.target.value)} />
+        <Field label="Email" name="email" type="email" autoComplete={emailAutocomplete(passkeys)} required autoFocus value={email} onChange={e => setEmail(e.target.value)} />
         {error && <div className="page-err" role="alert">{error}</div>}
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+        <button type="submit" className={`btn ${passkeys ? "btn-default" : "btn-primary"} btn-block`} disabled={busy}>
           {busy && <Spinner size={14} />} Continue with email
         </button>
       </form>
@@ -119,8 +158,9 @@ function CodeSignIn({ config }: { config: AppConfig }) {
       subtitle={config.signupOpen ? "New here? Signing in creates your account." : undefined}
     >
       {error && <div className="page-err auth-error" role="alert">{error}</div>}
+      {showPasskeys(config) && <PasskeySignIn onDone={() => router.navigate({ href: next })} />}
       <SignInOptions config={config} next={next} />
-      {!config.oidc && <CodeForm onDone={() => router.navigate({ href: next })} />}
+      {!config.oidc && <CodeForm passkeys={showPasskeys(config)} onDone={() => router.navigate({ href: next })} />}
     </Shell>
   );
 }
@@ -154,7 +194,7 @@ function Field({ label, ...props }: React.InputHTMLAttributes<HTMLInputElement> 
   );
 }
 
-function LoginForm({ invite, onDone, submitText = "Log in" }: { invite?: string; onDone: () => void; submitText?: string }) {
+function LoginForm({ invite, onDone, submitText = "Log in", passkeys }: { invite?: string; onDone: () => void; submitText?: string; passkeys?: boolean }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -173,10 +213,10 @@ function LoginForm({ invite, onDone, submitText = "Log in" }: { invite?: string;
   };
   return (
     <form className="auth-form" onSubmit={submit}>
-      <Field label="Email" name="email" type="email" autoComplete="email" required autoFocus value={email} onChange={e => setEmail(e.target.value)} />
+      <Field label="Email" name="email" type="email" autoComplete={emailAutocomplete(passkeys)} required autoFocus value={email} onChange={e => setEmail(e.target.value)} />
       <Field label="Password" name="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
       {error && <div className="page-err" role="alert">{error}</div>}
-      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+      <button type="submit" className={`btn ${passkeys ? "btn-default" : "btn-primary"} btn-block`} disabled={busy}>
         {busy && <Spinner size={14} />} {submitText}
       </button>
       <Link to="/forgot" className="text-link small auth-forgot">Forgot password?</Link>
@@ -264,7 +304,7 @@ export function Setup() {
   );
 }
 
-function EmailChoice({ config, children, onDone }: { config: AppConfig; children: ReactNode; onDone: () => void }) {
+function EmailChoice({ config, children, onDone, passkeys }: { config: AppConfig; children: ReactNode; onDone: () => void; passkeys?: boolean }) {
   const [code, setCode] = useState(false);
   if (!config.allowCode) return <>{children}</>;
   return <>
@@ -272,7 +312,7 @@ function EmailChoice({ config, children, onDone }: { config: AppConfig; children
       <button type="button" className="auth-tab" aria-selected={!code} onClick={() => setCode(false)}>Password</button>
       <button type="button" className="auth-tab" aria-selected={code} onClick={() => setCode(true)}>Email code</button>
     </div>
-    {code ? <CodeForm onDone={onDone} /> : children}
+    {code ? <CodeForm passkeys={passkeys} onDone={onDone} /> : children}
   </>;
 }
 
@@ -283,16 +323,18 @@ export function Login() {
   if (!config) return <div className="center-page"><Spinner size={24} /></div>;
   if (config.setupRequired) return <Navigate to="/setup" replace />;
   if (config.oidc || config.emailAuth === "code") return <CodeSignIn config={config} />;
+  const passkeys = showPasskeys(config);
   return (
     <Shell
       title="Log in"
-      subtitle="Welcome back. Enter your details to continue."
+      subtitle={passkeys ? "Welcome back. Use your passkey to continue." : "Welcome back. Enter your details to continue."}
       foot={config.signupOpen && <span>No account yet? <Link to="/signup" className="text-link">Sign up</Link></span>}
     >
       {error && <div className="page-err auth-error" role="alert">{error}</div>}
+      {passkeys && <PasskeySignIn onDone={() => router.navigate({ href: next })} />}
       <SignInOptions config={config} next={next} />
-      <EmailChoice config={config} onDone={() => router.navigate({ href: next })}>
-        <LoginForm onDone={() => router.navigate({ href: next })} />
+      <EmailChoice config={config} passkeys={passkeys} onDone={() => router.navigate({ href: next })}>
+        <LoginForm passkeys={passkeys} onDone={() => router.navigate({ href: next })} />
       </EmailChoice>
     </Shell>
   );
@@ -381,8 +423,9 @@ export function Invite({ inviteId }: { inviteId: string }) {
   if (config.oidc || config.emailAuth === "code") {
     return (
       <Shell title={title} subtitle={subtitle}>
+        {showPasskeys(config) && <PasskeySignIn invite={inviteId} onDone={done} />}
         <SignInOptions config={config} invite={inviteId} next={next} />
-        {!config.oidc && <CodeForm invite={inviteId} onDone={done} />}
+        {!config.oidc && <CodeForm passkeys={showPasskeys(config)} invite={inviteId} onDone={done} />}
       </Shell>
     );
   }
@@ -394,7 +437,10 @@ export function Invite({ inviteId }: { inviteId: string }) {
         <button type="button" role="tab" className="auth-tab" aria-selected={tab === "login"} onClick={() => setTab("login")}>Log in</button>
         {config.allowCode && <button type="button" role="tab" className="auth-tab" aria-selected={tab === "code"} onClick={() => setTab("code")}>Email code</button>}
       </div>
-      {tab === "code" ? <CodeForm invite={inviteId} onDone={done} /> : tab === "signup" ? <SignupForm key="s" invite={inviteId} onDone={done} submitText="Create account and join" /> : <LoginForm key="l" invite={inviteId} onDone={done} submitText="Log in and join" />}
+      {tab === "code" ? <CodeForm invite={inviteId} onDone={done} /> : tab === "signup" ? <SignupForm key="s" invite={inviteId} onDone={done} submitText="Create account and join" /> : <>
+        {showPasskeys(config) && <PasskeySignIn invite={inviteId} onDone={done} />}
+        <LoginForm key="l" passkeys={showPasskeys(config)} invite={inviteId} onDone={done} submitText="Log in and join" />
+      </>}
     </Shell>
   );
 }

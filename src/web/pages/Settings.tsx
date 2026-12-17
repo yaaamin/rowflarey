@@ -12,6 +12,7 @@ import { ErrorLine, Submit, useAction } from "./formParts";
 import { AiSettings } from "../ai/AiSettings";
 import { Billing } from "./Billing";
 import { ConnectedAccounts } from "./ConnectedAccounts";
+import { PasskeySettings } from "./Passkeys";
 import { InstanceAuthentication } from "./InstanceAuthentication";
 import { InstanceStorage } from "./InstanceStorage";
 import { InstanceDirectory } from "./InstanceDirectory";
@@ -56,6 +57,7 @@ function AccountSettings({ tab }: { tab: string }) {
   const { choice, setChoice } = useAppearance(me?.user?.id);
   const [oidc, setOidc] = useState(false);
   const [passwords, setPasswords] = useState(true);
+  const [passkeys, setPasskeys] = useState(false);
   const tabs = ACCOUNT_TABS.filter(t => !["instance", "directory"].includes(t.id) || me?.user?.instanceAdmin);
   const current = tabs.find(t => t.id === tab) ?? ACCOUNT_TABS[0]!;
   const active = current.id;
@@ -72,6 +74,7 @@ function AccountSettings({ tab }: { tab: string }) {
       .then(c => {
         setOidc(!!c.oidc);
         setPasswords(!c.oidc && c.emailAuth === "password");
+        setPasskeys(!!c.passkeys);
       })
       .catch(toastError);
   }, []);
@@ -96,7 +99,7 @@ function AccountSettings({ tab }: { tab: string }) {
         </nav>
         <main className="settings-main">
           <h1>{current.label}</h1>
-          {active === "account" && <Account me={me} onSaved={reload} passwords={passwords} />}
+          {active === "account" && <Account me={me} onSaved={reload} passwords={passwords} passkeys={passkeys} />}
           {active === "account" && <section className="card section">
             <h2>Appearance</h2>
             <label className="narrow">Theme on this device
@@ -188,7 +191,7 @@ function InstanceAccess() {
   );
 }
 
-function Account({ me, onSaved, passwords }: { me: Me; onSaved: () => Promise<void>; passwords: boolean }) {
+function Account({ me, onSaved, passwords, passkeys }: { me: Me; onSaved: () => Promise<void>; passwords: boolean; passkeys: boolean }) {
   const user = me.user!;
   const [name, setName] = useState(user.name);
   const [current, setCurrent] = useState("");
@@ -227,9 +230,11 @@ function Account({ me, onSaved, passwords }: { me: Me; onSaved: () => Promise<vo
         </form>
         <ErrorLine error={nameAction.error} />
       </section>
+      {passkeys && <PasskeySettings email={user.email} />}
       {passwords && (
         <section className="card section">
           <h2>Password</h2>
+          {passkeys && <p className="section-desc">Passkeys are safer than passwords. If you keep a password, make it long and unique to this site.</p>}
           <form className="stack narrow" onSubmit={savePassword}>
             <div>
               <label className="field-label" htmlFor="acc-current">Current password</label>

@@ -12,6 +12,16 @@ Only another administrator can suspend an account. Before suspending a sole owne
 
 On membership changes the Worker requests an immediate disconnect for the affected account. Each open base also renews its socket permissions in batches after 45 seconds. The Durable Object checks the authorization deadline before sending data. The deadline is the earliest of session expiry, grant expiry and 60 seconds since the last check. A failed renewal closes the affected sockets. The browser discards the open base on close code `4403`. The 60 second fallback is a design bound, not a measured service guarantee. Account for extra D1 reads and alarms on open bases.
 
+## Passkeys
+
+`0016_passkeys.sql` stores WebAuthn discoverable credentials in `passkeys`: the credential ID, the public key, the signature counter and transports. Private keys never reach the server. Passkeys are offered only to password and email-code accounts on instances that do not enforce OpenID Connect through the deployment. Accounts that use only a sign-in provider rely on that provider for passkeys.
+
+* Every ceremony uses a single-use challenge that expires after five minutes. Only its hash is stored, in `webauthn_challenges`. Registration and confirmation challenges are bound to the browser session that requested them. Sign-in challenges are anonymous, capped at 1,000 open at once.
+* The server requires user verification, checks the origin and relying-party ID against `APP_URL` (or the request origin), and refuses a signature counter that does not increase. A passkey sign-in creates a normal session through the same insert that refuses suspended accounts and changed sign-in settings.
+* Adding a passkey requires fresh proof: the current password, a fresh email code, or a passkey confirmation. API tokens cannot list or change passkeys.
+* A passkey confirmation (`passkey_confirmations`) counts as fresh authentication for that session only, for five minutes. Administrative actions accept it in place of the password or code, with the credential value `passkey`. Under deployment OpenID Connect it never counts.
+* `sessions.method` records how a session started. Only password and code sessions are asked to add a passkey.
+
 ## Administrative oversight
 
 All instance administrators can list every workspace and its membership without first joining. The ordinary workspace switcher lists only joined workspaces. The administrator directory must not return records or attachments.

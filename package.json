@@ -3,7 +3,7 @@
   "version": "0.2.0-rc.1",
   "packageManager": "bun@1.4.3",
   "private": true,
-  "description": "Open-source Airtable alternative that runs on your own Cloudflare account.",
+  "description": "Open-source Airtable alternative that runs on your own Cloudflare account or your own device.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
@@ -66,5 +66,8 @@
     "vitest": "4.1.11",
     "wrangler": "4.149.0"
   },
-  "trustedDependencies": ["esbuild", "workerd"]
+  "trustedDependencies": [
+    "esbuild",
+    "workerd"
+  ]
 }
